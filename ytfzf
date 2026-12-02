@@ -1364,8 +1364,7 @@ pick_menu() {
   menu=$1
   out=$2
   set -- fzf -m --reverse --prompt='ytfzf> ' --delimiter="$(printf '\t')" --with-nth=1 \
-    --expect=enter,double-click,alt-m,alt-d,alt-e,alt-l,alt-v,alt-f,alt-i,alt-c,alt-s,alt-t,ctrl-p \
-    --header='alt-m audio  alt-d download  alt-e detach  alt-l link  alt-v video  alt-f format  alt-i description  alt-c comments  alt-s search  alt-t thumbs  ctrl-p page'
+    --expect=enter,double-click,alt-m,alt-d,alt-e,alt-l,alt-v,alt-f,alt-i,alt-c,alt-s,alt-t,ctrl-p
   if [ "$thumbs" -eq 1 ]; then
     set -- "$@" --preview="$(quote "$0") --preview {2}" --preview-window="${preview_side}:50%:wrap"
   fi
