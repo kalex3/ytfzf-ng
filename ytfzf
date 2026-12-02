@@ -1,0 +1,1602 @@
+#!/bin/sh
+# Search YouTube in fzf and play the result. POSIX sh.
+# Search reads https://m.youtube.com/results (ytInitialData), like pipe-viewer.
+# Invidious, other sites, and ytfzf's addon system are not included.
+set -eu
+
+VERSION=0.2.0
+USER_AGENT='Mozilla/5.0 (Android 17; Tablet; rv:158.0) Gecko/158.0 Firefox/158.0'
+COOKIE='CONSENT=PENDING+233; SOCS=CAI; PREF=tz=UTC&hl=en'
+
+audio=0
+download=0
+auto=0
+random=0
+select_all=0
+link_count=1
+loop=0
+search_again=0
+from_history=0
+clear_hist=0
+thumbs=
+thumbs_set=0
+async_thumbs=0
+skip_thumbs=0
+thumb_quality=high
+viewer=
+preview_side=left
+detach=0
+notify=0
+formats=0
+handler=play
+ytdl_path=yt-dlp
+ytdl_opts=
+url_handler_opts=
+video_pref=bestvideo
+audio_pref=bestaudio
+ytdl_pref=
+sort_by=relevance
+upload_date=anytime
+video_duration=any
+result_type=video
+features=
+region=
+pages=1
+pages_start=1
+query=
+key=
+
+die() {
+  printf '%s\n' "$1" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'EOF'
+usage: ytfzf [options] [search]
+
+Search YouTube and open the results in fzf. With no search words, ytfzf>
+reads the query. Arrows, alt-backspace, and the usual line keys work.
+Up and down recall search history. Enter plays. The menu is
+multi-select. Keys:
+
+  alt-m   audio only          alt-v   video
+  alt-d   download            alt-f   pick a format, then play or download
+  alt-e   detach              alt-i   description
+  alt-l   print the watch URL alt-c   comments
+  alt-s   search again        alt-t   toggle thumbnails
+  ctrl-p  load the next page
+
+Options:
+  -m, --audio-only            play audio only
+  -d, --download              download with yt-dlp
+  -a, --auto-select           take the first -n results, skip the menu
+  -r, --random-select         take -n random results
+  -A, --select-all            take every result
+  -n, --link-count N          how many -a and -r take (default 1)
+  -l, --loop                  reopen the menu after the player exits
+  -L                          print watch URLs
+  -I SPEC                     L prints links, R prints the row
+  -s, --search-again          ask for another search afterwards
+  -q                          pick the search from history
+  -x, --history-clear         delete search history
+  -t, --show-thumbnails       thumbnail preview
+      --no-thumbnails
+  -T, --thumb-viewer VIEWER   kitty, chafa, chafa-16, chafa-tty, chafa-sixel,
+                              catimg, catimg-256, ueberzug, sixel, iterm2,
+                              sway, wayland, imv, mpv, swayimg, swayimg-hyprland
+      --async-thumbnails
+      --skip-thumb-download
+      --thumbnail-quality Q   high, medium, default, sd, maxres, start, middle, end
+      --preview-side SIDE     left, right, up, or down
+      --detach                run the player or download in the background
+      --notify-playing
+      --formats, -f
+      --ytdl-path PATH        default yt-dlp
+      --ytdl-opts OPTS
+      --ytdl-pref FORMAT
+      --video-pref FORMAT     default bestvideo
+      --audio-pref FORMAT     default bestaudio
+      --url-handler-opts OPTS extra arguments for mpv
+      --sort-by, --sort       relevance, rating, upload_date, view_count
+      --upload-date           anytime, hour, today, week, month, year
+      --video-duration, --duration
+                              any, short, medium, long
+      --type                  video, channel, playlist, movie, all
+      --features LIST         hd, subtitles, creative_commons, 3d, live, 4k, 360, hdr
+      --region CC             two-letter country code
+      --pages N               result pages to fetch (20 videos each)
+      --pages-start N
+  -h, --help
+      --version
+      --completion SHELL      print a completion script: bash, zsh, or fish
+EOF
+}
+
+print_completion() {
+  case $1 in
+    bash) cat <<'EOF'
+_ytfzf() {
+  local cur prev viewers
+  COMPREPLY=()
+  cur=${COMP_WORDS[COMP_CWORD]}
+  prev=${COMP_WORDS[COMP_CWORD-1]}
+  viewers='kitty chafa chafa-16 chafa-tty chafa-sixel catimg catimg-256 ueberzug sixel iterm2 sway wayland imv mpv swayimg swayimg-hyprland'
+  case $prev in
+    -T|--thumb-viewer)
+      COMPREPLY=( $(compgen -W "$viewers" -- "$cur") )
+      return 0
+      ;;
+    --thumbnail-quality)
+      COMPREPLY=( $(compgen -W 'high medium default sd maxres start middle end' -- "$cur") )
+      return 0
+      ;;
+    --preview-side)
+      COMPREPLY=( $(compgen -W 'left right up down' -- "$cur") )
+      return 0
+      ;;
+    --sort-by|--sort)
+      COMPREPLY=( $(compgen -W 'relevance rating upload_date view_count' -- "$cur") )
+      return 0
+      ;;
+    --upload-date)
+      COMPREPLY=( $(compgen -W 'anytime hour today week month year' -- "$cur") )
+      return 0
+      ;;
+    --video-duration|--duration)
+      COMPREPLY=( $(compgen -W 'any short medium long' -- "$cur") )
+      return 0
+      ;;
+    --type)
+      COMPREPLY=( $(compgen -W 'video channel playlist movie all' -- "$cur") )
+      return 0
+      ;;
+    --features)
+      COMPREPLY=( $(compgen -W 'hd subtitles creative_commons 3d live 4k 360 hdr' -- "$cur") )
+      return 0
+      ;;
+    -I)
+      COMPREPLY=( $(compgen -W 'L R' -- "$cur") )
+      return 0
+      ;;
+    --completion)
+      COMPREPLY=( $(compgen -W 'bash zsh fish' -- "$cur") )
+      return 0
+      ;;
+    --ytdl-path)
+      COMPREPLY=( $(compgen -f -- "$cur") )
+      compopt -o filenames 2>/dev/null || true
+      return 0
+      ;;
+    -n|--link-count|--pages|--pages-start|--region|--ytdl-opts|--ytdl-pref|--video-pref|--audio-pref|--url-handler-opts)
+      return 0
+      ;;
+  esac
+  case $cur in
+    -*)
+      COMPREPLY=( $(compgen -W '-m --audio-only -d --download -a --auto-select -r --random-select -A --select-all -n --link-count -l --loop -L -I -s --search-again -q -x --history-clear -t --show-thumbnails --no-thumbnails -T --thumb-viewer --async-thumbnails --skip-thumb-download --thumbnail-quality --preview-side --detach --notify-playing -f --formats --ytdl-path --ytdl-opts --ytdl-pref --video-pref --audio-pref --url-handler-opts --sort-by --sort --upload-date --video-duration --duration --type --features --region --pages --pages-start -h --help --version --completion' -- "$cur") )
+      return 0
+      ;;
+  esac
+  return 0
+}
+complete -F _ytfzf ytfzf
+EOF
+      ;;
+    zsh) cat <<'EOF'
+#compdef ytfzf
+_ytfzf() {
+  _arguments -S \
+    '(-m --audio-only)'{-m,--audio-only}'[play audio only]' \
+    '(-d --download)'{-d,--download}'[download with yt-dlp]' \
+    '(-a --auto-select)'{-a,--auto-select}'[take the first results]' \
+    '(-r --random-select)'{-r,--random-select}'[take random results]' \
+    '(-A --select-all)'{-A,--select-all}'[take every result]' \
+    '(-n --link-count)'{-n,--link-count}'[how many -a and -r take]:count:' \
+    '(-l --loop)'{-l,--loop}'[reopen the menu]' \
+    '-L[print watch URLs]' \
+    '-I[what to print]:spec:(L R)' \
+    '(-s --search-again)'{-s,--search-again}'[ask for another search]' \
+    '-q[pick the search from history]' \
+    '(-x --history-clear)'{-x,--history-clear}'[delete search history]' \
+    '(-t --show-thumbnails)'{-t,--show-thumbnails}'[thumbnail preview]' \
+    '--no-thumbnails[hide thumbnails]' \
+    '(-T --thumb-viewer)'{-T,--thumb-viewer}'[thumbnail viewer]:viewer:(kitty chafa chafa-16 chafa-tty chafa-sixel catimg catimg-256 ueberzug sixel iterm2 sway wayland imv mpv swayimg swayimg-hyprland)' \
+    '--async-thumbnails[download thumbnails in the background]' \
+    '--skip-thumb-download[do not download thumbnails]' \
+    '--thumbnail-quality[thumbnail quality]:quality:(high medium default sd maxres start middle end)' \
+    '--preview-side[preview side]:side:(left right up down)' \
+    '--detach[run in the background]' \
+    '--notify-playing[notify when opening]' \
+    '(-f --formats)'{-f,--formats}'[pick a format]' \
+    '--ytdl-path[yt-dlp path]:path:_files' \
+    '--ytdl-opts[extra yt-dlp arguments]:opts:' \
+    '--ytdl-pref[yt-dlp format]:format:' \
+    '--video-pref[video format]:format:' \
+    '--audio-pref[audio format]:format:' \
+    '--url-handler-opts[extra mpv arguments]:opts:' \
+    '--sort-by[sort results]:sort:(relevance rating upload_date view_count)' \
+    '--sort[sort results]:sort:(relevance rating upload_date view_count)' \
+    '--upload-date[upload date]:date:(anytime hour today week month year)' \
+    '--video-duration[video duration]:duration:(any short medium long)' \
+    '--duration[video duration]:duration:(any short medium long)' \
+    '--type[result type]:type:(video channel playlist movie all)' \
+    '--features[feature list]:features:(hd subtitles creative_commons 3d live 4k 360 hdr)' \
+    '--region[country code]:code:' \
+    '--pages[result pages]:count:' \
+    '--pages-start[first page]:count:' \
+    '(-h --help)'{-h,--help}'[show help]' \
+    '--version[show version]' \
+    '--completion[print a completion script]:shell:(bash zsh fish)' \
+    '*:search query:'
+}
+compdef _ytfzf ytfzf 2>/dev/null || true
+EOF
+      ;;
+    fish) cat <<'EOF'
+complete -c ytfzf -e
+complete -c ytfzf -s m -l audio-only -d 'play audio only'
+complete -c ytfzf -s d -l download -d 'download with yt-dlp'
+complete -c ytfzf -s a -l auto-select -d 'take the first results'
+complete -c ytfzf -s r -l random-select -d 'take random results'
+complete -c ytfzf -s A -l select-all -d 'take every result'
+complete -c ytfzf -s n -l link-count -x -d 'how many -a and -r take'
+complete -c ytfzf -s l -l loop -d 'reopen the menu'
+complete -c ytfzf -s L -d 'print watch URLs'
+complete -c ytfzf -s I -x -d 'what to print' -a 'L R'
+complete -c ytfzf -s s -l search-again -d 'ask for another search'
+complete -c ytfzf -s q -d 'pick the search from history'
+complete -c ytfzf -s x -l history-clear -d 'delete search history'
+complete -c ytfzf -s t -l show-thumbnails -d 'thumbnail preview'
+complete -c ytfzf -l no-thumbnails -d 'hide thumbnails'
+complete -c ytfzf -s T -l thumb-viewer -x -d 'thumbnail viewer' -a 'kitty chafa chafa-16 chafa-tty chafa-sixel catimg catimg-256 ueberzug sixel iterm2 sway wayland imv mpv swayimg swayimg-hyprland'
+complete -c ytfzf -l async-thumbnails -d 'download thumbnails in the background'
+complete -c ytfzf -l skip-thumb-download -d 'do not download thumbnails'
+complete -c ytfzf -l thumbnail-quality -x -d 'thumbnail quality' -a 'high medium default sd maxres start middle end'
+complete -c ytfzf -l preview-side -x -d 'preview side' -a 'left right up down'
+complete -c ytfzf -l detach -d 'run in the background'
+complete -c ytfzf -l notify-playing -d 'notify when opening'
+complete -c ytfzf -s f -l formats -d 'pick a format'
+complete -c ytfzf -l ytdl-path -r -F -d 'yt-dlp path'
+complete -c ytfzf -l ytdl-opts -x -d 'extra yt-dlp arguments'
+complete -c ytfzf -l ytdl-pref -x -d 'yt-dlp format'
+complete -c ytfzf -l video-pref -x -d 'video format'
+complete -c ytfzf -l audio-pref -x -d 'audio format'
+complete -c ytfzf -l url-handler-opts -x -d 'extra mpv arguments'
+complete -c ytfzf -l sort-by -x -d 'sort results' -a 'relevance rating upload_date view_count'
+complete -c ytfzf -l sort -x -d 'sort results' -a 'relevance rating upload_date view_count'
+complete -c ytfzf -l upload-date -x -d 'upload date' -a 'anytime hour today week month year'
+complete -c ytfzf -l video-duration -x -d 'video duration' -a 'any short medium long'
+complete -c ytfzf -l duration -x -d 'video duration' -a 'any short medium long'
+complete -c ytfzf -l type -x -d 'result type' -a 'video channel playlist movie all'
+complete -c ytfzf -l features -x -d 'feature list' -a 'hd subtitles creative_commons 3d live 4k 360 hdr'
+complete -c ytfzf -l region -x -d 'country code'
+complete -c ytfzf -l pages -x -d 'result pages'
+complete -c ytfzf -l pages-start -x -d 'first page'
+complete -c ytfzf -s h -l help -d 'show help'
+complete -c ytfzf -l version -d 'show version'
+complete -c ytfzf -l completion -x -d 'print a completion script' -a 'bash zsh fish'
+EOF
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+require() {
+  command -v "$1" >/dev/null 2>&1 || die "$1 is not installed"
+}
+
+quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+is_number() {
+  case $1 in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  [ "$1" -ge 1 ]
+}
+
+thumb_name() {
+  case $1 in
+    high) printf '%s' hqdefault ;;
+    medium) printf '%s' mqdefault ;;
+    default) printf '%s' default ;;
+    sd|sddefault) printf '%s' sddefault ;;
+    maxres|maxresdefault) printf '%s' maxresdefault ;;
+    start) printf '%s' 1 ;;
+    middle) printf '%s' 2 ;;
+    end) printf '%s' 3 ;;
+    *) return 1 ;;
+  esac
+}
+
+parse_args() {
+  while [ $# -gt 0 ]; do
+    case $1 in
+      -h|--help) usage; exit 0 ;;
+      --version) printf '%s\n' "$VERSION"; exit 0 ;;
+      --completion)
+        shift
+        [ $# -ge 1 ] || die "--completion needs a shell: bash, zsh, or fish"
+        print_completion "$1" || die "unknown shell $1 (use bash, zsh, or fish)"
+        exit 0
+        ;;
+      --preview)
+        shift
+        [ $# -ge 1 ] || die "--preview needs a url"
+        preview "$1"
+        exit $?
+        ;;
+      -m|--audio-only) audio=1 ;;
+      -d|--download) handler=download ;;
+      -a|--auto-select) auto=1 ;;
+      -r|--random-select) random=1 ;;
+      -A|--select-all) select_all=1 ;;
+      -l|--loop) loop=1 ;;
+      -L) handler=link ;;
+      -s|--search-again) search_again=1 ;;
+      -q) from_history=1 ;;
+      -x|--history-clear) clear_hist=1 ;;
+      -t|--show-thumbnails) thumbs=1; thumbs_set=1 ;;
+      --no-thumbnails) thumbs=0; thumbs_set=1 ;;
+      --async-thumbnails) async_thumbs=1 ;;
+      --skip-thumb-download) skip_thumbs=1 ;;
+      --detach) detach=1 ;;
+      --notify-playing) notify=1 ;;
+      -f|--formats) formats=1 ;;
+      -n|--link-count)
+        shift
+        [ $# -ge 1 ] || die "-n needs a number"
+        link_count=$1
+        ;;
+      -T|--thumb-viewer)
+        shift
+        [ $# -ge 1 ] || die "-T needs a viewer"
+        viewer=$1
+        thumbs=1
+        thumbs_set=1
+        ;;
+      -I)
+        shift
+        [ $# -ge 1 ] || die "-I needs a spec"
+        case $1 in
+          *R*|*r*) handler=info ;;
+          *L*|*l*) handler=link ;;
+          *) die "-I accepts L or R" ;;
+        esac
+        ;;
+      --ytdl-path)
+        shift; [ $# -ge 1 ] || die "--ytdl-path needs a path"; ytdl_path=$1 ;;
+      --ytdl-opts)
+        shift; [ $# -ge 1 ] || die "--ytdl-opts needs a value"; ytdl_opts=$1 ;;
+      --ytdl-pref)
+        shift; [ $# -ge 1 ] || die "--ytdl-pref needs a format"; ytdl_pref=$1 ;;
+      --video-pref)
+        shift; [ $# -ge 1 ] || die "--video-pref needs a format"; video_pref=$1 ;;
+      --audio-pref)
+        shift; [ $# -ge 1 ] || die "--audio-pref needs a format"; audio_pref=$1 ;;
+      --url-handler-opts)
+        shift; [ $# -ge 1 ] || die "--url-handler-opts needs a value"; url_handler_opts=$1 ;;
+      --sort-by|--sort)
+        shift; [ $# -ge 1 ] || die "--sort-by needs a value"; sort_by=$1 ;;
+      --upload-date)
+        shift; [ $# -ge 1 ] || die "--upload-date needs a value"; upload_date=$1 ;;
+      --video-duration|--duration)
+        shift; [ $# -ge 1 ] || die "--video-duration needs a value"; video_duration=$1 ;;
+      --type)
+        shift; [ $# -ge 1 ] || die "--type needs a value"; result_type=$1 ;;
+      --features)
+        shift; [ $# -ge 1 ] || die "--features needs a list"; features=$1 ;;
+      --region)
+        shift; [ $# -ge 1 ] || die "--region needs a country code"; region=$1 ;;
+      --pages)
+        shift; [ $# -ge 1 ] || die "--pages needs a number"; pages=$1 ;;
+      --pages-start)
+        shift; [ $# -ge 1 ] || die "--pages-start needs a number"; pages_start=$1 ;;
+      --thumbnail-quality)
+        shift; [ $# -ge 1 ] || die "--thumbnail-quality needs a value"; thumb_quality=$1 ;;
+      --preview-side)
+        shift; [ $# -ge 1 ] || die "--preview-side needs a side"; preview_side=$1 ;;
+      --*=*)
+        die "use $1 as two arguments, not one"
+        ;;
+      --*)
+        die "unknown option $1"
+        ;;
+      -*)
+        opts=${1#-}
+        while [ -n "$opts" ]; do
+          c=${opts%"${opts#?}"}
+          opts=${opts#?}
+          case $c in
+            m) audio=1 ;;
+            d) handler=download ;;
+            a) auto=1 ;;
+            r) random=1 ;;
+            A) select_all=1 ;;
+            l) loop=1 ;;
+            L) handler=link ;;
+            s) search_again=1 ;;
+            q) from_history=1 ;;
+            x) clear_hist=1 ;;
+            t) thumbs=1; thumbs_set=1 ;;
+            f) formats=1 ;;
+            h) usage; exit 0 ;;
+            *) die "unknown option -$c" ;;
+          esac
+        done
+        ;;
+      *)
+        query="${query:+$query }$1"
+        ;;
+    esac
+    shift
+  done
+}
+
+check_args() {
+  is_number "$link_count" || die "-n must be >= 1"
+  is_number "$pages" || die "--pages must be >= 1"
+  is_number "$pages_start" || die "--pages-start must be >= 1"
+  case $sort_by in
+    relevance|rating|upload_date|view_count) ;;
+    *) die "unknown --sort-by $sort_by" ;;
+  esac
+  case $upload_date in
+    anytime|hour|today|week|month|year) ;;
+    *) die "unknown --upload-date $upload_date" ;;
+  esac
+  case $video_duration in
+    any|short|medium|long) ;;
+    *) die "unknown --video-duration $video_duration" ;;
+  esac
+  case $result_type in
+    video|channel|playlist|movie|all) ;;
+    *) die "unknown --type $result_type" ;;
+  esac
+  case $preview_side in
+    left|right|up|down) ;;
+    *) die "unknown --preview-side $preview_side" ;;
+  esac
+  case $region in
+    ''|[A-Za-z][A-Za-z]) ;;
+    *) die "--region must be a two-letter code" ;;
+  esac
+  thumb_name "$thumb_quality" >/dev/null || die "unknown --thumbnail-quality $thumb_quality"
+  if [ -n "$viewer" ] && ! valid_viewer "$viewer"; then
+    die "unknown thumbnail viewer $viewer"
+  fi
+  if [ "$viewer" = swayimg-hyprland ]; then
+    printf 'swayimg-hyprland may change your swayimg window rules\n' >&2
+  fi
+  if [ "$thumbs_set" -eq 0 ]; then
+    if [ -z "$viewer" ] && [ -n "${KITTY_WINDOW_ID:-}" ] && command -v kitten >/dev/null 2>&1; then
+      thumbs=1
+      viewer=kitty
+    else
+      thumbs=0
+    fi
+  fi
+  if [ "$thumbs" -eq 1 ] && [ -z "$viewer" ]; then
+    viewer=kitty
+  fi
+}
+
+# YouTube's sp protobuf. Zero-valued fields are omitted, matching YouTube's own tokens.
+search_params() {
+  LC_ALL=C awk \
+    -v sort="$1" -v date="$2" -v duration="$3" \
+    -v vtype="$4" -v features="$5" -v page="$6" '
+function ord(c, i) {
+  i = index(chars, c)
+  return i
+}
+function varint(n, out, b) {
+  out = ""
+  while (1) {
+    b = n % 128
+    n = int(n / 128)
+    if (n > 0) b += 128
+    out = out sprintf("%c", b)
+    if (n <= 0) return out
+  }
+}
+function uint(field, value) { return varint(field * 8) varint(value) }
+function nested(field, payload) {
+  return varint(field * 8 + 2) varint(length(payload)) payload
+}
+function b64(data, alpha, i, n, a, b, c, out) {
+  alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+  out = ""
+  n = length(data)
+  for (i = 1; i <= n; i += 3) {
+    a = ord(substr(data, i, 1))
+    b = (i + 1 <= n) ? ord(substr(data, i + 1, 1)) : 0
+    c = (i + 2 <= n) ? ord(substr(data, i + 2, 1)) : 0
+    out = out substr(alpha, int(a / 4) + 1, 1)
+    out = out substr(alpha, (a % 4) * 16 + int(b / 16) + 1, 1)
+    if (i + 1 <= n) out = out substr(alpha, (b % 16) * 4 + int(c / 64) + 1, 1)
+    if (i + 2 <= n) out = out substr(alpha, (c % 64) + 1, 1)
+  }
+  return out
+}
+function sort_id(name) {
+  if (name == "rating") return 1
+  if (name == "upload_date") return 2
+  if (name == "view_count") return 3
+  return 0
+}
+function date_id(name) {
+  if (name == "hour") return 1
+  if (name == "today") return 2
+  if (name == "week") return 3
+  if (name == "month") return 4
+  if (name == "year") return 5
+  return 0
+}
+function dur_id(name) {
+  if (name == "long") return 2
+  if (name == "short") return 4
+  if (name == "medium") return 5
+  return 0
+}
+function type_id(name) {
+  if (name == "all") return 0
+  if (name == "channel") return 2
+  if (name == "playlist") return 3
+  if (name == "movie") return 4
+  return 1
+}
+function feat_id(name) {
+  if (name == "hd") return 4
+  if (name == "subtitles") return 5
+  if (name == "creative_commons") return 6
+  if (name == "3d") return 7
+  if (name == "live") return 8
+  if (name == "4k") return 14
+  if (name == "360") return 15
+  if (name == "hdr") return 25
+  return -1
+}
+BEGIN {
+  chars = ""
+  for (i = 1; i < 256; i++) chars = chars sprintf("%c", i)
+  raw = ""
+  filters = ""
+  if (sort_id(sort) > 0) raw = raw uint(1, sort_id(sort))
+  if (date_id(date) > 0) filters = filters uint(1, date_id(date))
+  if (type_id(vtype) > 0) filters = filters uint(2, type_id(vtype))
+  if (dur_id(duration) > 0) filters = filters uint(3, dur_id(duration))
+  nfeat = split(features, feat, ",")
+  for (i = 1; i <= nfeat; i++) {
+    if (feat[i] == "") continue
+    id = feat_id(feat[i])
+    if (id < 0) { printf "unknown feature %s\n", feat[i] > "/dev/stderr"; exit 2 }
+    filters = filters uint(id, 1)
+  }
+  if (filters != "") raw = raw nested(2, filters)
+  if (page + 0 > 1) raw = raw uint(9, (page + 0 - 1) * 20)
+  raw = raw uint(10, 20)
+  printf "%s", b64(raw)
+}
+'
+}
+
+extract_initial() {
+  LC_ALL=C awk '
+function hexdigit(c) {
+  if (c >= "0" && c <= "9") return index("0123456789", c) - 1
+  if (c >= "a" && c <= "f") return index("abcdef", c) + 9
+  if (c >= "A" && c <= "F") return index("ABCDEF", c) + 9
+  return -1
+}
+function utf8(cp) {
+  if (cp < 128) return sprintf("%c", cp)
+  if (cp < 2048) return sprintf("%c%c", 192 + int(cp / 64), 128 + (cp % 64))
+  return sprintf("%c%c%c", 224 + int(cp / 4096), 128 + int(cp / 64) % 64, 128 + (cp % 64))
+}
+function decode_string(s, start, quote, i, c, esc, hex, cp, out) {
+  quote = substr(s, start, 1)
+  out = ""
+  i = start + 1
+  while (i <= length(s)) {
+    c = substr(s, i, 1)
+    if (c == "\\") {
+      esc = substr(s, i + 1, 1)
+      if (esc == "x") {
+        hex = hexdigit(substr(s, i + 2, 1)) * 16 + hexdigit(substr(s, i + 3, 1))
+        out = out sprintf("%c", hex)
+        i += 4
+        continue
+      }
+      if (esc == "u") {
+        cp = hexdigit(substr(s, i + 2, 1)) * 4096 + hexdigit(substr(s, i + 3, 1)) * 256 + hexdigit(substr(s, i + 4, 1)) * 16 + hexdigit(substr(s, i + 5, 1))
+        out = out utf8(cp)
+        i += 6
+        continue
+      }
+      if (esc == "n") { out = out "\n"; i += 2; continue }
+      if (esc == "r") { out = out "\r"; i += 2; continue }
+      if (esc == "t") { out = out "\t"; i += 2; continue }
+      out = out esc
+      i += 2
+      continue
+    }
+    if (c == quote) return out
+    out = out c
+    i++
+  }
+  return ""
+}
+function raw_object(s, start, i, depth, c, q) {
+  depth = 0
+  q = ""
+  i = start
+  while (i <= length(s)) {
+    c = substr(s, i, 1)
+    if (q != "") {
+      if (c == "\\") { i += 2; continue }
+      if (c == q) q = ""
+      i++
+      continue
+    }
+    if (c == "\"") { q = c; i++; continue }
+    if (c == "{") depth++
+    if (c == "}") {
+      depth--
+      if (depth == 0) return substr(s, start, i - start + 1)
+    }
+    i++
+  }
+  return ""
+}
+function space(c) { return index(" \t\n\r", c) > 0 }
+BEGIN { RS = "\034" }
+{
+  html = $0
+  n = length(html)
+  pos = 1
+  needle = "ytInitialData"
+  while (pos <= n) {
+    rest = substr(html, pos)
+    at = index(rest, needle)
+    if (at == 0) break
+    pos = pos + at - 1 + length(needle)
+    while (pos <= n && space(substr(html, pos, 1))) pos++
+    if (substr(html, pos, 1) != "=") continue
+    pos++
+    while (pos <= n && space(substr(html, pos, 1))) pos++
+    if (substr(html, pos, 11) == "JSON.parse(") {
+      pos += 11
+      while (pos <= n && space(substr(html, pos, 1))) pos++
+    }
+    blob = ""
+    c = substr(html, pos, 1)
+    if (c == sprintf("%c", 39) || c == "\"") blob = decode_string(html, pos)
+    else if (c == "{") blob = raw_object(html, pos)
+    else continue
+    if (index(blob, "\"contents\"") > 0) {
+      printf "%s", blob
+      exit 0
+    }
+  }
+  exit 1
+}
+' "$1"
+}
+
+videos_tsv() {
+  jq -r '
+    def txt:
+      if . == null then ""
+      elif type == "string" then .
+      elif type == "object" then (.runs[0].text // .simpleText // .content // "")
+      else "" end;
+    def row($id; $title; $channel; $duration; $views; $published):
+      {id: $id, title: $title, channel: $channel, duration: $duration, views: $views, published: $published};
+    def from_renderer:
+      select(.isPlayable != false)
+      | row(
+          (.videoId // .navigationEndpoint.watchEndpoint.videoId // "");
+          ((.headline // .title // null) | txt);
+          ((.shortBylineText // .longBylineText // .ownerText // null) | txt);
+          ((.lengthText // null) | txt);
+          ((.shortViewCountText // .viewCountText // null) | txt);
+          ((.publishedTimeText // null) | txt)
+        );
+    def from_lockup:
+      select((.contentType // "") == "" or .contentType == "LOCKUP_CONTENT_TYPE_VIDEO")
+      | . as $info
+      | ($info.metadata.lockupMetadataViewModel // {}) as $meta
+      | reduce (($meta.metadata.contentMetadataViewModel.metadataRows // [])[]?.metadataParts // [] | .[]?) as $part
+          ({channel: "", views: "", published: ""};
+            ($part.text.content // "") as $content
+            | if ($content | length) == 0 then .
+              elif ($content | test("view"; "i")) and .views == "" then .views = $content
+              elif ($content | test("ago"; "i")) and .published == "" then .published = $content
+              elif .channel == "" then .channel = $content
+              else . end
+          ) as $bits
+      | ( [ $info.contentImage.thumbnailViewModel.overlays // [] | .[]?
+            | .thumbnailBottomOverlayViewModel.badges[0].thumbnailBadgeViewModel.text // empty
+          ] | first // "" ) as $duration
+      | row($info.contentId // ""; ($meta.title.content // ""); $bits.channel; $duration; $bits.views; $bits.published);
+    def from_shorts:
+      row(
+        (.onTap.innertubeCommand.reelWatchEndpoint.videoId
+          // ((.entityId // "") | sub("^shorts-shelf-item-"; "")));
+        ( ((.overlayMetadata.primaryText // null) | txt) as $t
+          | if $t != "" then $t
+            else ((.accessibilityText // "") | split(",")[0]) end );
+        "";
+        "short";
+        ((.overlayMetadata.secondaryText // null) | txt);
+        ""
+      );
+    [ .. | objects
+      | if .videoWithContextRenderer then .videoWithContextRenderer | from_renderer
+        elif .videoRenderer then .videoRenderer | from_renderer
+        elif .compactVideoRenderer then .compactVideoRenderer | from_renderer
+        elif .playlistVideoRenderer then .playlistVideoRenderer | from_renderer
+        elif .lockupViewModel then .lockupViewModel | from_lockup
+        elif .shortsLockupViewModel then .shortsLockupViewModel | from_shorts
+        else empty end
+      | select(.id | test("^[A-Za-z0-9_-]{11}$"))
+      | select(.title != "")
+    ]
+    | reduce .[] as $v ([]; if any(.[]; .id == $v.id) then . else . + [$v] end)
+    | .[]
+    | [ .id,
+        "https://www.youtube.com/watch?v=" + .id,
+        .title, .channel, .duration, .views, .published ]
+    | map(gsub("[\\t\\r\\n]"; " "))
+    | @tsv
+  ' "$1"
+}
+
+fetch_page() {
+  page=$1
+  html=$2
+  sp=$(search_params "$sort_by" "$upload_date" "$video_duration" "$result_type" "$features" "$page") || die "bad search filter"
+  set -- curl -fsS --compressed -A "$USER_AGENT" \
+    -H 'Accept-Language: en-US,en;q=0.9' \
+    -b "$COOKIE" \
+    -G --data-urlencode "search_query=$query" \
+    --data-urlencode "hl=en" \
+    --data-urlencode "sp=$sp"
+  if [ -n "$region" ]; then
+    set -- "$@" --data-urlencode "gl=$region"
+  fi
+  if ! "$@" -o "$html" 'https://m.youtube.com/results'; then
+    die "YouTube request failed"
+  fi
+  json=$html.json
+  if ! extract_initial "$html" >"$json"; then
+    die "YouTube returned no search data"
+  fi
+  videos_tsv "$json"
+}
+
+append_history() {
+  hist=${XDG_DATA_HOME:-$HOME/.local/share}/ytfzf/search-history
+  mkdir -p "$(dirname "$hist")"
+  if [ -f "$hist" ]; then
+    last=$(awk 'END { print }' "$hist")
+    if [ "$last" = "$query" ]; then
+      return 0
+    fi
+  fi
+  printf '%s\n' "$query" >>"$hist"
+}
+
+prompt_query() {
+  hist=${XDG_DATA_HOME:-$HOME/.local/share}/ytfzf/search-history
+  mkdir -p "$(dirname "$hist")"
+  [ -f "$hist" ] || : >"$hist"
+  FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf --disabled \
+    --height=1 --min-height=1 \
+    --info=hidden --separator= \
+    --prompt='ytfzf> ' \
+    --history="$hist" \
+    --bind='up:prev-history,down:next-history,ctrl-left:backward-word,ctrl-right:forward-word,ctrl-bs:backward-kill-word,alt-bs:backward-kill-word,enter:accept-or-print-query' \
+    </dev/null
+}
+
+read_query() {
+  if [ "$from_history" -eq 1 ] && [ -z "$query" ]; then
+    hist=${XDG_DATA_HOME:-$HOME/.local/share}/ytfzf/search-history
+    [ -f "$hist" ] || die "no search history"
+    query=$(awk '{line[NR]=$0} END {for (i=NR; i>=1; i--) if (line[i] != "" && !seen[line[i]]++) print line[i]}' "$hist" |
+      fzf --reverse --prompt='history> ') || die "no search query"
+    from_history=0
+    return
+  fi
+  if [ -z "$query" ]; then
+    query=$(prompt_query) || die "no search query"
+  fi
+  [ -n "$query" ] || die "no search query"
+}
+
+scrape() {
+  out=$1
+  : >"$out"
+  page=$pages_start
+  last=$((pages_start + pages - 1))
+  while [ "$page" -le "$last" ]; do
+    fetch_page "$page" "$tmp/page.html" >>"$out"
+    page=$((page + 1))
+  done
+  awk -F '\t' 'NF && !seen[$1]++' "$out" >"$out.uniq"
+  mv "$out.uniq" "$out"
+  append_history
+}
+
+take_some() {
+  src=$1
+  dest=$2
+  if [ "$select_all" -eq 1 ]; then
+    cp "$src" "$dest"
+  elif [ "$random" -eq 1 ]; then
+    awk 'BEGIN{srand()} {print rand() "\t" $0}' "$src" | sort -n | cut -f2- | awk -v n="$link_count" 'NR<=n' >"$dest"
+  elif [ "$auto" -eq 1 ]; then
+    awk -v n="$link_count" 'NR<=n' "$src" >"$dest"
+  else
+    return 1
+  fi
+}
+
+menu_lines() {
+  awk -F '\t' '
+    NF < 7 { next }
+    {
+      id=$1; url=$2; title=$3; channel=$4; duration=$5; views=$6; published=$7
+      if (duration == "") duration = "-"
+      if (channel == "") channel = "-"
+      if (views == "") views = "-"
+      label = sprintf("%7s  %-22.22s  %-14.14s  %s", duration, channel, views, title)
+      gsub(/\t/, " ", label)
+      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", label, url, title, channel, duration, views, published
+    }
+  ' "$1"
+}
+
+choose_format() {
+  url=$1
+  picked=$("$ytdl_path" -F "$url" | sed -n '/^[0-9]/p' | fzf --reverse --prompt='format> ') || return 1
+  printf '%s\n' "$picked" | awk '{print $1; exit}'
+}
+
+youtube_key() {
+  awk 'BEGIN {
+    s = "8Wcq11_9Y_wliCGLHETS4Q8UqlS2JF_OAySazIA"
+    i = length(s)
+    while (i > 0) {
+      printf "%s", substr(s, i, 1)
+      i--
+    }
+  }'
+}
+
+youtubei() {
+  endpoint=$1
+  body=$2
+  dest=$3
+  key=$(youtube_key)
+  curl -fsS --compressed -o "$dest" \
+    -A "$USER_AGENT" \
+    -H 'Content-Type: application/json' \
+    -H 'Origin: https://m.youtube.com' \
+    -b "$COOKIE" \
+    --data-binary @"$body" \
+    "https://www.youtube.com/youtubei/v1/${endpoint}?key=${key}&prettyPrint=false"
+}
+
+fetch_watch() {
+  id=$1
+  dest=$2
+  ver=$(date +2.%Y%m%d.00.00)
+  jq -n --arg id "$id" --arg ver "$ver" \
+    '{videoId:$id, context:{client:{hl:"en", gl:"US", clientName:"MWEB", clientVersion:$ver}}}' \
+    >"$tmp/yt-body.json"
+  youtubei next "$tmp/yt-body.json" "$dest"
+}
+
+fetch_continuation() {
+  token=$1
+  dest=$2
+  ver=$(date +2.%Y%m%d.00.00)
+  jq -n --arg token "$token" --arg ver "$ver" \
+    '{continuation:$token, context:{client:{hl:"en", gl:"US", clientName:"MWEB", clientVersion:$ver}}}' \
+    >"$tmp/yt-body.json"
+  youtubei next "$tmp/yt-body.json" "$dest"
+}
+
+description_text() {
+  jq -r '
+    [ .. | objects
+      | .expandableVideoDescriptionBodyRenderer? // empty
+      | .attributedDescriptionBodyText.content
+        // ([.descriptionBodyText.runs[]?.text] | join(""))
+        // empty
+    ]
+    | map(select(. != ""))
+    | .[0] // ""
+  ' "$1"
+}
+
+comment_token() {
+  jq -r '
+    [ .. | objects
+      | .engagementPanelSectionListRenderer? // empty
+      | select((.panelIdentifier // "") | test("comment"; "i"))
+      | .content.sectionListRenderer.contents[0].itemSectionRenderer.contents[0]
+          .continuationItemRenderer.continuationEndpoint.continuationCommand.token
+        // empty
+    ]
+    | map(select(. != ""))
+    | .[0] // ""
+  ' "$1"
+}
+
+comments_text() {
+  jq -r '
+    [ .. | objects
+      | select(has("commentThreadRenderer"))
+      | .commentThreadRenderer.comment.commentRenderer
+      | select(type == "object")
+    ]
+    | .[]
+    | ((.authorText.runs[0].text // "unknown")
+        + "  " + (.voteCount.runs[0].text // "0")
+        + "  " + (.publishedTimeText.runs[0].text // "")),
+      ([.contentText.runs[]?.text] | join("")),
+      ""
+  ' "$1"
+}
+
+comment_page_token() {
+  jq -r '
+    [ .. | objects
+      | .continuationItemRenderer? // empty
+      | .continuationEndpoint.continuationCommand.token // empty
+    ]
+    | map(select(. != ""))
+    | .[0] // ""
+  ' "$1"
+}
+
+show_text() {
+  if [ -t 1 ] && command -v less >/dev/null 2>&1; then
+    less -R "$1" </dev/tty || true
+    return 0
+  fi
+  cat "$1"
+  if [ -r /dev/tty ]; then
+    printf 'Press enter to return\n' >/dev/tty
+    IFS= read -r _ </dev/tty || true
+  fi
+}
+
+view_video() {
+  kind=$1
+  url=$(awk -F '\t' 'NR==1 && NF >= 2 { print $2; exit }' "$tmp/selected")
+  title=$(awk -F '\t' 'NR==1 && NF >= 3 { print $3; exit }' "$tmp/selected")
+  channel=$(awk -F '\t' 'NR==1 && NF >= 4 { print $4; exit }' "$tmp/selected")
+  if [ -z "$url" ]; then
+    printf 'Select a video first\n' >&2
+    return 0
+  fi
+  id=$(id_from_url "$url")
+  out=$tmp/view.txt
+  case $kind in
+    description) printf 'Fetching the description...\n' >&2 ;;
+    comments) printf 'Fetching comments...\n' >&2 ;;
+  esac
+  if ! fetch_watch "$id" "$tmp/watch.json"; then
+    printf '%s\n%s\n%s\n\nCould not load the video\n' "$title" "$channel" "$url" >"$out"
+    show_text "$out"
+    return 0
+  fi
+  printf '%s\n%s\n%s\n\n' "$title" "$channel" "$url" >"$out"
+  case $kind in
+    description)
+      text=$(description_text "$tmp/watch.json") || text=
+      if [ -n "$text" ]; then
+        printf '%s\n' "$text" >>"$out"
+      else
+        printf 'No description\n' >>"$out"
+      fi
+      ;;
+    comments)
+      token=$(comment_token "$tmp/watch.json") || token=
+      if [ -z "$token" ]; then
+        printf 'Comments are turned off\n' >>"$out"
+      elif ! fetch_continuation "$token" "$tmp/comments.json"; then
+        printf 'Could not load comments\n' >>"$out"
+      else
+        comments_text "$tmp/comments.json" >"$tmp/comment-body.txt" || true
+        if grep -q '[^[:space:]]' "$tmp/comment-body.txt"; then
+          cat "$tmp/comment-body.txt" >>"$out"
+          if [ -n "$(comment_page_token "$tmp/comments.json")" ]; then
+            printf '\n(first page)\n' >>"$out"
+          fi
+        else
+          printf 'No comments\n' >>"$out"
+        fi
+      fi
+      ;;
+  esac
+  show_text "$out"
+}
+
+id_from_url() {
+  printf '%s\n' "$1" | awk '
+    {
+      if (match($0, /[?&]v=[A-Za-z0-9_-]{11}/)) { print substr($0, RSTART + 3, 11); exit }
+      if (match($0, /^[A-Za-z0-9_-]{11}$/)) print $0
+    }
+  '
+}
+
+ensure_thumb() {
+  id=$1
+  qual=$(thumb_name "$thumb_quality")
+  dir=${XDG_CACHE_HOME:-$HOME/.cache}/ytfzf/thumbs
+  dest=$dir/$id.jpg
+  if [ -s "$dest" ]; then
+    printf '%s\n' "$dest"
+    return 0
+  fi
+  mkdir -p "$dir"
+  part=$dir/$id.$$.part
+  url="https://i.ytimg.com/vi/$id/$qual.jpg"
+  if ! curl -fsS --compressed -A "$USER_AGENT" --max-time 15 -o "$part" "$url"; then
+    rm -f "$part"
+    return 1
+  fi
+  magic=$(od -An -t x1 -N 2 "$part" | tr -d ' \n')
+  if [ "$magic" != ffd8 ]; then
+    rm -f "$part"
+    return 1
+  fi
+  mv "$part" "$dest"
+  printf '%s\n' "$dest"
+}
+
+prefetch() {
+  n=0
+  while IFS=$(printf '\t') read -r id _rest; do
+    ensure_thumb "$id" >/dev/null &
+    n=$((n + 1))
+    if [ "$n" -ge 8 ]; then
+      wait || true
+      n=0
+    fi
+  done <"$1"
+  if [ "$2" -eq 1 ]; then
+    wait || true
+  fi
+}
+
+valid_viewer() {
+  case $1 in
+    kitty|chafa|chafa-16|chafa-tty|chafa-sixel|catimg|catimg-256|ueberzug|sixel|iterm2|sway|wayland|imv|mpv|swayimg|swayimg-hyprland)
+      return 0
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+preview_box() {
+  px=${FZF_PREVIEW_LEFT:-1}
+  py=${FZF_PREVIEW_TOP:-1}
+  pw=${FZF_PREVIEW_COLUMNS:-}
+  ph=${FZF_PREVIEW_LINES:-}
+  case $px in *[!0-9]*|"") px=1 ;; esac
+  case $py in *[!0-9]*|"") py=1 ;; esac
+  case $pw in *[!0-9]*|"") pw=40 ;; esac
+  case $ph in *[!0-9]*|"") ph=20 ;; esac
+}
+
+ueberzug_lines() {
+  jq -nc --arg path "$1" --argjson x "$2" --argjson y "$3" --argjson w "$4" --argjson h "$5" \
+    '{action:"remove", identifier:"ytfzf", draw:true},
+     {action:"add", identifier:"ytfzf", path:$path, x:$x, y:$y, width:$w, height:$h, scaler:"fit_contain"}'
+}
+
+thumb_require() {
+  case $viewer in
+    kitty) command -v kitten >/dev/null 2>&1 || die "kitten is not installed" ;;
+    chafa|chafa-16|chafa-tty|chafa-sixel)
+      command -v chafa >/dev/null 2>&1 || die "chafa is not installed" ;;
+    catimg|catimg-256)
+      command -v catimg >/dev/null 2>&1 || die "catimg is not installed" ;;
+    ueberzug)
+      command -v ueberzugpp >/dev/null 2>&1 || command -v ueberzug >/dev/null 2>&1 || die "ueberzug is not installed" ;;
+    sixel|iterm2|sway|wayland)
+      command -v ueberzugpp >/dev/null 2>&1 || die "ueberzugpp is not installed" ;;
+    imv) command -v imv >/dev/null 2>&1 || die "imv is not installed" ;;
+    mpv)
+      command -v mpv >/dev/null 2>&1 || die "mpv is not installed"
+      command -v socat >/dev/null 2>&1 || die "socat is not installed"
+      ;;
+    swayimg)
+      command -v swayimg >/dev/null 2>&1 || die "swayimg is not installed"
+      command -v identify >/dev/null 2>&1 || die "identify is not installed"
+      ;;
+    swayimg-hyprland)
+      command -v swayimg >/dev/null 2>&1 || die "swayimg is not installed"
+      command -v hyprctl >/dev/null 2>&1 || die "hyprctl is not installed"
+      command -v identify >/dev/null 2>&1 || die "identify is not installed"
+      ;;
+  esac
+}
+
+thumb_start() {
+  ueberzug_pid=
+  imv_pid=
+  mpv_pid=
+  UEBERZUG_FIFO=
+  MPV_SOCKET=
+  case $viewer in
+    ueberzug|sixel|iterm2|sway|wayland)
+      UEBERZUG_FIFO=$tmp/ueberzug.fifo
+      rm -f "$UEBERZUG_FIFO"
+      mkfifo "$UEBERZUG_FIFO"
+      if [ "$viewer" = ueberzug ]; then
+        uz_out=x11
+      else
+        uz_out=$viewer
+      fi
+      if command -v ueberzugpp >/dev/null 2>&1; then
+        ueberzugpp layer -o "$uz_out" --parser json <"$UEBERZUG_FIFO" >/dev/null 2>&1 &
+      else
+        ueberzug layer --parser json <"$UEBERZUG_FIFO" >/dev/null 2>&1 &
+      fi
+      ueberzug_pid=$!
+      sleep 0.2
+      if ! kill -0 "$ueberzug_pid" 2>/dev/null; then
+        die "ueberzug failed to start"
+      fi
+      exec 3>"$UEBERZUG_FIFO"
+      ;;
+    imv|mpv)
+      first_id=$(awk -F '\t' 'NR==1 { print $1; exit }' "$results")
+      first_path=
+      if [ -n "$first_id" ]; then
+        first_path=$(ensure_thumb "$first_id" 2>/dev/null || true)
+      fi
+      if [ "$viewer" = imv ]; then
+        if [ -n "$first_path" ]; then
+          imv "$first_path" >/dev/null 2>&1 &
+        else
+          imv >/dev/null 2>&1 &
+        fi
+        imv_pid=$!
+        sleep 0.2
+      else
+        MPV_SOCKET=$tmp/mpv.socket
+        rm -f "$MPV_SOCKET"
+        if [ -n "$first_path" ]; then
+          mpv --input-ipc-server="$MPV_SOCKET" --loop-file=inf --idle=yes --force-window=yes --no-terminal "$first_path" >/dev/null 2>&1 &
+        else
+          mpv --input-ipc-server="$MPV_SOCKET" --loop-file=inf --idle=yes --force-window=yes --no-terminal >/dev/null 2>&1 &
+        fi
+        mpv_pid=$!
+        sleep 0.2
+      fi
+      ;;
+  esac
+}
+
+thumb_stop() {
+  case ${viewer:-} in
+    ueberzug|sixel|iterm2|sway|wayland)
+      if [ -n "${ueberzug_pid:-}" ]; then
+        exec 3>&- 2>/dev/null || true
+        kill "$ueberzug_pid" 2>/dev/null || true
+        wait "$ueberzug_pid" 2>/dev/null || true
+        ueberzug_pid=
+      fi
+      ;;
+    imv)
+      if [ -n "${imv_pid:-}" ]; then
+        kill "$imv_pid" 2>/dev/null || true
+        wait "$imv_pid" 2>/dev/null || true
+        imv_pid=
+      fi
+      ;;
+    mpv)
+      if [ -n "${mpv_pid:-}" ]; then
+        kill "$mpv_pid" 2>/dev/null || true
+        wait "$mpv_pid" 2>/dev/null || true
+        mpv_pid=
+      fi
+      rm -f "${MPV_SOCKET:-}"
+      ;;
+  esac
+  if [ -n "${THUMB_PID_FILE:-}" ] && [ -f "$THUMB_PID_FILE" ]; then
+    sway_pid=$(cat "$THUMB_PID_FILE" 2>/dev/null || true)
+    if [ -n "$sway_pid" ]; then
+      kill "$sway_pid" 2>/dev/null || true
+    fi
+    rm -f "$THUMB_PID_FILE"
+  fi
+}
+
+preview_swayimg() {
+  path=$1
+  preview_box
+  size=$(stty size </dev/tty 2>/dev/null || true)
+  tty_lines=${size%% *}
+  tty_cols=${size#* }
+  case $tty_cols in *[!0-9]*|""|0) printf 'could not read the terminal size\n' >&2; return 1 ;; esac
+  case $tty_lines in *[!0-9]*|""|0) printf 'could not read the terminal size\n' >&2; return 1 ;; esac
+  if [ "$viewer" = swayimg-hyprland ]; then
+    win=$(hyprctl activewindow -j) || return 1
+    mon=$(hyprctl monitors -j) || return 1
+    wx=$(printf '%s' "$win" | jq -r '.at[0]')
+    wy=$(printf '%s' "$win" | jq -r '.at[1]')
+    ww=$(printf '%s' "$win" | jq -r '.size[0]')
+    wh=$(printf '%s' "$win" | jq -r '.size[1]')
+    mx=$(printf '%s' "$mon" | jq -r '.[] | select(.focused==true) | .x')
+    my=$(printf '%s' "$mon" | jq -r '.[] | select(.focused==true) | .y')
+    wx=$((wx - mx))
+    wy=$((wy - my))
+  else
+    command -v swaymsg >/dev/null 2>&1 || {
+      printf 'swaymsg is not installed\n' >&2
+      return 1
+    }
+    geom=$(swaymsg -t get_tree | jq -r '
+      . as $data | .focus[0] as $focused_id |
+      .. | try select(.type=="output" and .id==$focused_id) |
+      [.rect.x,.rect.y] | @tsv as $d1 |
+      $data | .. | try select(.focused==true) |
+      [.rect.x,.rect.y,.rect.width,.rect.height] | @tsv as $d2 |
+      $d1 + "\t" + $d2') || return 1
+    ox=$(printf '%s' "$geom" | awk -F '\t' '{ print $1 }')
+    oy=$(printf '%s' "$geom" | awk -F '\t' '{ print $2 }')
+    wx=$(printf '%s' "$geom" | awk -F '\t' '{ print $3 }')
+    wy=$(printf '%s' "$geom" | awk -F '\t' '{ print $4 }')
+    ww=$(printf '%s' "$geom" | awk -F '\t' '{ print $5 }')
+    wh=$(printf '%s' "$geom" | awk -F '\t' '{ print $6 }')
+    wx=$((wx - ox))
+    wy=$((wy - oy))
+  fi
+  case $ww in *[!0-9]*|""|0) return 1 ;; esac
+  case $wh in *[!0-9]*|""|0) return 1 ;; esac
+  col_px=$((ww / tty_cols))
+  line_px=$((wh / tty_lines))
+  [ "$col_px" -ge 1 ] && [ "$line_px" -ge 1 ] || return 1
+  box_x=$((wx + px * col_px))
+  box_y=$((wy + py * line_px))
+  box_w=$((pw * col_px))
+  box_h=$((ph * line_px))
+  if [ -n "${THUMB_PID_FILE:-}" ] && [ -f "$THUMB_PID_FILE" ]; then
+    kill "$(cat "$THUMB_PID_FILE")" 2>/dev/null || true
+  fi
+  if [ "$viewer" = swayimg-hyprland ]; then
+    hyprctl keyword windowrulev2 "move ${box_x} ${box_y},title:swayimg" >/dev/null 2>&1 || true
+    hyprctl keyword windowrulev2 "float,title:swayimg" >/dev/null 2>&1 || true
+    hyprctl keyword windowrulev2 "nofocus,title:swayimg" >/dev/null 2>&1 || true
+    hyprctl keyword windowrulev2 "noborder,title:swayimg" >/dev/null 2>&1 || true
+  else
+    swaymsg 'no_focus [app_id="swayimg_.*"]' >/dev/null 2>&1 || true
+  fi
+  nohup swayimg -s fit -g "${box_x},${box_y},${box_w},${box_h}" "$path" >/dev/null 2>&1 &
+  if [ -n "${THUMB_PID_FILE:-}" ]; then
+    printf '%s\n' "$!" >"$THUMB_PID_FILE"
+  fi
+}
+
+draw_thumb() {
+  path=$1
+  preview_box
+  case $viewer in
+    kitty)
+      set -- kitten icat --clear --transfer-mode=memory --unicode-placeholder --stdin=no --scale-up
+      set -- "$@" --place="${pw}x${ph}@0x0" "$path"
+      "$@" | sed '$d' | sed '$s/$/'"$(printf '\033')"'[m/'
+      ;;
+    chafa)
+      chafa --format=symbols -s "${pw}x${ph}" "$path"
+      ;;
+    chafa-16)
+      chafa --format=symbols -c 240 -s "${pw}x${ph}" "$path"
+      ;;
+    chafa-tty)
+      chafa --format=symbols -c 16 -s "${pw}x${ph}" "$path"
+      ;;
+    chafa-sixel)
+      chafa -f sixel -s "${pw}x${ph}" "$path"
+      ;;
+    catimg)
+      catimg -w "$pw" "$path"
+      ;;
+    catimg-256)
+      catimg -c -w "$pw" "$path"
+      ;;
+    ueberzug|sixel|iterm2|sway|wayland)
+      if [ -z "${THUMB_FIFO:-}" ]; then
+        printf 'thumbnail viewer is not running\n' >&2
+        return 1
+      fi
+      ueberzug_lines "$path" "$px" "$py" "$pw" "$ph" >"$THUMB_FIFO"
+      ;;
+    imv)
+      imv-msg "${THUMB_IMV_PID:-}" open "$path" >/dev/null 2>&1 || return 1
+      imv-msg "${THUMB_IMV_PID:-}" next >/dev/null 2>&1 || return 1
+      ;;
+    mpv)
+      if [ -z "${THUMB_MPV_SOCKET:-}" ]; then
+        printf 'thumbnail viewer is not running\n' >&2
+        return 1
+      fi
+      safe=$(printf '%s' "$path" | sed "s/'/'\\\\''/g")
+      printf "loadfile '%s'\n" "$safe" | socat - "$THUMB_MPV_SOCKET" >/dev/null 2>&1
+      ;;
+    swayimg|swayimg-hyprland)
+      preview_swayimg "$path"
+      ;;
+    *)
+      printf 'unknown thumbnail viewer %s\n' "$viewer" >&2
+      return 1
+      ;;
+  esac
+}
+
+preview() {
+  id=$(id_from_url "$1")
+  if [ -z "$id" ]; then
+    printf 'No thumbnail\n'
+    exit 0
+  fi
+  path=$(ensure_thumb "$id") || {
+    printf 'No thumbnail\n'
+    exit 0
+  }
+  draw_thumb "$path"
+}
+
+pick_menu() {
+  menu=$1
+  out=$2
+  set -- fzf -m --reverse --prompt='ytfzf> ' --delimiter="$(printf '\t')" --with-nth=1 \
+    --expect=enter,double-click,alt-m,alt-d,alt-e,alt-l,alt-v,alt-f,alt-i,alt-c,alt-s,alt-t,ctrl-p \
+    --header='alt-m audio  alt-d download  alt-e detach  alt-l link  alt-v video  alt-f format  alt-i description  alt-c comments  alt-s search  alt-t thumbs  ctrl-p page'
+  if [ "$thumbs" -eq 1 ]; then
+    set -- "$@" --preview="$(quote "$0") --preview {2}" --preview-window="${preview_side}:50%:wrap"
+  fi
+  if ! "$@" <"$menu" >"$out"; then
+    return 1
+  fi
+}
+
+toggle_thumbs() {
+  if [ "$thumbs" -eq 1 ]; then
+    thumbs=0
+  else
+    thumbs=1
+  fi
+}
+
+apply_key() {
+  case $key in
+    alt-m) handler=play; audio=1 ;;
+    alt-v) handler=play; audio=0 ;;
+    alt-d) handler=download ;;
+    alt-l) handler=link; detach=0 ;;
+    alt-e)
+      if [ "$handler" = link ]; then
+        handler=play
+      fi
+      detach=1
+      ;;
+    alt-f) formats=1 ;;
+    *) ;;
+  esac
+}
+
+run_it() {
+  if [ "$detach" -eq 1 ]; then
+    nohup "$@" >/dev/null 2>&1 &
+    return 0
+  fi
+  "$@"
+}
+
+dispatch() {
+  sel=$1
+  urls=$tmp/urls
+  awk -F '\t' 'NF >= 2 { print $2 }' "$sel" >"$urls"
+  if [ ! -s "$urls" ]; then
+    return 1
+  fi
+  if [ "$notify" -eq 1 ] && command -v notify-send >/dev/null 2>&1; then
+    count=$(awk 'END { print NR }' "$urls")
+    notify-send -c ytfzf 'ytfzf' "Opening: $count" || true
+  fi
+  case $handler in
+    link)
+      cat "$urls"
+      return 0
+      ;;
+    info)
+      awk -F '\t' 'NF >= 7 {
+        printf "%s\n%s\n%s  %s  %s\n%s\n\n", $3, $4, $5, $6, $7, $2
+      }' "$sel"
+      return 0
+      ;;
+  esac
+  first=$(awk 'NR==1 { print; exit }' "$urls")
+  format=$ytdl_pref
+  if [ -z "$format" ]; then
+    format="$video_pref+$audio_pref/$video_pref/$audio_pref"
+  fi
+  if [ "$formats" -eq 1 ]; then
+    format=$(choose_format "$first") || return 1
+  fi
+  if [ "$handler" = download ]; then
+    if [ "$audio" -eq 1 ] && [ "$formats" -eq 0 ]; then
+      set -- "$ytdl_path" -x -f "$audio_pref"
+    else
+      set -- "$ytdl_path" -f "$format"
+    fi
+    if [ -n "$ytdl_opts" ]; then
+      words=$ytdl_opts
+      set -f
+      # shellcheck disable=SC2086
+      set -- "$@" $words
+      set +f
+    fi
+  else
+    set -- mpv
+    if [ "$audio" -eq 1 ]; then
+      set -- mpv --no-video
+    fi
+    if [ -n "$url_handler_opts" ]; then
+      words=$url_handler_opts
+      set -f
+      # shellcheck disable=SC2086
+      set -- "$@" $words
+      set +f
+    fi
+    set -- "$@" --ytdl-format="$format"
+  fi
+  while IFS= read -r url; do
+    set -- "$@" "$url"
+  done <"$urls"
+  run_it "$@"
+}
+
+main() {
+  if [ "${1:-}" = --preview ]; then
+    viewer=${THUMB_VIEWER:-kitty}
+    if [ -n "${THUMB_QUALITY:-}" ]; then
+      thumb_quality=$THUMB_QUALITY
+    fi
+    if [ -n "${THUMB_SIDE:-}" ]; then
+      preview_side=$THUMB_SIDE
+    fi
+    preview "${2:-}"
+    exit $?
+  fi
+  parse_args "$@"
+  check_args
+  if [ "$clear_hist" -eq 1 ]; then
+    hist=${XDG_DATA_HOME:-$HOME/.local/share}/ytfzf/search-history
+    rm -f "$hist"
+    if [ -z "$query" ] && [ "$from_history" -eq 0 ]; then
+      exit 0
+    fi
+  fi
+  require curl
+  require jq
+  require awk
+  require fzf
+  tmp=$(mktemp -d)
+  trap 'thumb_stop || true; rm -rf "$tmp"' EXIT INT HUP TERM
+  results=$tmp/results.tsv
+  have_results=0
+  next_page=$pages_start
+  base_handler=$handler
+  base_audio=$audio
+  base_detach=$detach
+  base_formats=$formats
+  while :; do
+    handler=$base_handler
+    audio=$base_audio
+    detach=$base_detach
+    formats=$base_formats
+    if [ "$have_results" -eq 0 ]; then
+      read_query
+      scrape "$results"
+      have_results=1
+      next_page=$((pages_start + pages))
+      if [ ! -s "$results" ]; then
+        die "no results"
+      fi
+    fi
+    if [ "$select_all" -eq 1 ] || [ "$auto" -eq 1 ] || [ "$random" -eq 1 ]; then
+      take_some "$results" "$tmp/chosen.tsv"
+      menu_lines "$tmp/chosen.tsv" >"$tmp/selected"
+      key=
+    else
+      menu_lines "$results" >"$tmp/menu"
+      if [ "$thumbs" -eq 1 ]; then
+        if [ -z "$viewer" ]; then
+          viewer=kitty
+        fi
+        thumb_require
+        if [ "$skip_thumbs" -eq 0 ]; then
+          if [ "$async_thumbs" -eq 0 ]; then
+            printf 'Fetching thumbnails...\n' >&2
+          fi
+          prefetch "$results" $((1 - async_thumbs))
+        fi
+        thumb_start
+        THUMB_VIEWER=$viewer
+        THUMB_QUALITY=$thumb_quality
+        THUMB_SIDE=$preview_side
+        THUMB_FIFO=${UEBERZUG_FIFO:-}
+        THUMB_MPV_SOCKET=${MPV_SOCKET:-}
+        THUMB_IMV_PID=${imv_pid:-}
+        THUMB_PID_FILE=$tmp/swayimg.pid
+        export THUMB_VIEWER THUMB_QUALITY THUMB_SIDE THUMB_FIFO THUMB_MPV_SOCKET THUMB_IMV_PID THUMB_PID_FILE
+      fi
+      if ! pick_menu "$tmp/menu" "$tmp/fzf.out"; then
+        wait || true
+        thumb_stop || true
+        exit 0
+      fi
+      wait || true
+      thumb_stop || true
+      key=$(awk 'NR==1 { if (index($0, "\t") == 0) print; exit }' "$tmp/fzf.out")
+      awk 'NR==1 && index($0, "\t") == 0 { next } { print }' "$tmp/fzf.out" >"$tmp/selected"
+      if [ "$key" = ctrl-p ]; then
+        fetch_page "$next_page" "$tmp/page.html" >>"$results"
+        awk -F '\t' 'NF && !seen[$1]++' "$results" >"$results.uniq"
+        mv "$results.uniq" "$results"
+        next_page=$((next_page + 1))
+        continue
+      fi
+      if [ "$key" = alt-t ]; then
+        toggle_thumbs
+        continue
+      fi
+      if [ "$key" = alt-i ]; then
+        view_video description
+        continue
+      fi
+      if [ "$key" = alt-c ]; then
+        view_video comments
+        continue
+      fi
+      if [ "$key" = alt-s ]; then
+        query=
+        have_results=0
+        continue
+      fi
+      apply_key
+    fi
+    if [ ! -s "$tmp/selected" ]; then
+      exit 0
+    fi
+    dispatch "$tmp/selected" || true
+    if [ "$loop" -eq 1 ]; then
+      continue
+    fi
+    if [ "$search_again" -eq 1 ]; then
+      query=
+      have_results=0
+      continue
+    fi
+    break
+  done
+}
+
+case ${0##*/} in
+  ytfzf) main "$@" ;;
+esac
