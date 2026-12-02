@@ -1,7 +1,7 @@
 pkgbase = ytfzf-ng
 	pkgdesc = Search YouTube and play a result from an fzf menu
 	pkgver = 0.2.0
-	pkgrel = 1
+	pkgrel = 2
 	url = https://github.com/kalex3/ytfzf-ng
 	arch = any
 	license = MIT
@@ -23,7 +23,9 @@ pkgbase = ytfzf-ng
 	replaces = ytfzf
 	source = ytfzf
 	source = LICENSE
+	source = ytfzf.1
 	sha256sums = e3e507995b5bd464a4e63ef70c2df576cefd999f8049141c731eb061b6feb8f4
 	sha256sums = 1126322e2cc8d165adc4c792eeb195717de2bcc7b39be1ce77959d78e87ef685
+	sha256sums = 8818ed72444d360d58f2cc13f6386bd4b1a47b08718f93e1b5b6d35d90382444
 
 pkgname = ytfzf-ng

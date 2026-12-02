@@ -1,0 +1,326 @@
+.TH YTFZF 1 "2026 December" "ytfzf 0.2.0"
+.SH NAME
+ytfzf \- search YouTube and play a result from an fzf menu
+.SH SYNOPSIS
+.B ytfzf
+.RI [ options ]
+.RI [ search ]
+.SH DESCRIPTION
+.B ytfzf
+is a POSIX shell script that searches YouTube
+and opens the results in
+.BR fzf (1).
+Enter plays the selection with
+.BR mpv (1).
+The search reads
+.I https://m.youtube.com/results
+directly.
+It does not use Invidious.
+.PP
+With no search words, the prompt is
+.BR ytfzf> .
+Left and right move in the line, Home and End jump to the ends,
+and alt-backspace deletes the previous word.
+Up and down recall search history.
+The menu is multi-select.
+.SH KEYS
+These keys are read by the results menu.
+.TP
+.B Enter
+Play the selected videos.
+.TP
+.B alt-m
+Play audio only.
+.TP
+.B alt-v
+Play video.
+.TP
+.B alt-d
+Download the selection with
+.BR yt\-dlp (1).
+.TP
+.B alt-e
+Detach the player or download from the terminal.
+.TP
+.B alt-l
+Print the watch URL.
+.TP
+.B alt-f
+Pick a format, then play or download.
+.TP
+.B alt-i
+Show the description, then return to the menu.
+.TP
+.B alt-c
+Show the first page of comments, then return to the menu.
+.TP
+.B alt-s
+Ask for another search.
+.TP
+.B alt-t
+Toggle the thumbnail preview and reopen the menu.
+.TP
+.B ctrl-p
+Append the next page of results.
+.SH OPTIONS
+.TP
+.BR \-m ", " \-\-audio\-only
+Play audio only.
+.TP
+.BR \-d ", " \-\-download
+Download with
+.BR yt\-dlp (1)
+instead of playing.
+.TP
+.BR \-a ", " \-\-auto\-select
+Take the first
+.B \-n
+results and skip the menu.
+.TP
+.BR \-r ", " \-\-random\-select
+Take
+.B \-n
+random results and skip the menu.
+.TP
+.BR \-A ", " \-\-select\-all
+Take every result and skip the menu.
+.TP
+.BR \-n ", " \-\-link\-count " " \fIn\fR
+How many results
+.B \-a
+and
+.B \-r
+take.
+The default is 1.
+.TP
+.BR \-l ", " \-\-loop
+Reopen the menu after the player exits.
+.TP
+.B \-L
+Print watch URLs instead of playing.
+.TP
+.BR \-I " " \fIspec\fR
+.B L
+prints links.
+.B R
+prints the selected row.
+.TP
+.BR \-s ", " \-\-search\-again
+Ask for another search afterwards.
+.TP
+.B \-q
+Pick the search from history.
+.TP
+.BR \-x ", " \-\-history\-clear
+Delete search history.
+If no search is given, exit after deleting it.
+.TP
+.BR \-t ", " \-\-show\-thumbnails
+Show a thumbnail preview.
+Inside kitty, thumbnails are on by default.
+.TP
+.B \-\-no\-thumbnails
+Do not show thumbnails.
+.TP
+.BR \-T ", " \-\-thumb\-viewer " " \fIviewer\fR
+Select the thumbnail viewer.
+The names match the original ytfzf viewers:
+.BR kitty ,
+.BR chafa ,
+.BR chafa-16 ,
+.BR chafa-tty ,
+.BR chafa-sixel ,
+.BR catimg ,
+.BR catimg-256 ,
+.BR ueberzug ,
+.BR sixel ,
+.BR iterm2 ,
+.BR sway ,
+.BR wayland ,
+.BR imv ,
+.BR mpv ,
+.BR swayimg ,
+and
+.BR swayimg-hyprland .
+The kitty viewer uses
+.B kitten icat
+with a unicode placeholder placed at the origin of the fzf preview.
+.B swayimg-hyprland
+may change swayimg window rules.
+.TP
+.B \-\-async\-thumbnails
+Download thumbnails in the background.
+.TP
+.B \-\-skip\-thumb\-download
+Do not download thumbnails before the menu opens.
+.TP
+.BR \-\-thumbnail\-quality " " \fIquality\fR
+Thumbnail quality:
+.BR high ,
+.BR medium ,
+.BR default ,
+.BR sd ,
+.BR maxres ,
+.BR start ,
+.BR middle ,
+or
+.BR end .
+The default is
+.BR high .
+.TP
+.BR \-\-preview\-side " " \fIside\fR
+Preview position:
+.BR left ,
+.BR right ,
+.BR up ,
+or
+.BR down .
+The default is
+.BR left .
+.TP
+.B \-\-detach
+Run the player or download in the background.
+.TP
+.B \-\-notify\-playing
+Send a desktop notification when a selection is opened.
+.TP
+.BR \-f ", " \-\-formats
+Pick a format with
+.BR yt\-dlp (1)
+before playing or downloading.
+.TP
+.BR \-\-ytdl\-path " " \fIpath\fR
+.B yt\-dlp
+executable.
+The default is
+.BR yt\-dlp .
+.TP
+.BR \-\-ytdl\-opts " " \fIopts\fR
+Extra arguments for
+.BR yt\-dlp (1),
+split on spaces.
+.TP
+.BR \-\-ytdl\-pref " " \fIformat\fR
+Format passed to the player or downloader.
+.TP
+.BR \-\-video\-pref " " \fIformat\fR
+Video format used when
+.B \-\-ytdl\-pref
+is not set.
+The default is
+.BR bestvideo .
+.TP
+.BR \-\-audio\-pref " " \fIformat\fR
+Audio format used when
+.B \-\-ytdl\-pref
+is not set.
+The default is
+.BR bestaudio .
+.TP
+.BR \-\-url\-handler\-opts " " \fIopts\fR
+Extra arguments for
+.BR mpv (1),
+split on spaces.
+.TP
+.BR \-\-sort\-by " " \fIsort\fR
+.TQ
+.BR \-\-sort " " \fIsort\fR
+Sort results:
+.BR relevance ,
+.BR rating ,
+.BR upload_date ,
+or
+.BR view_count .
+The default is
+.BR relevance .
+.TP
+.BR \-\-upload\-date " " \fIwhen\fR
+Limit by upload date:
+.BR anytime ,
+.BR hour ,
+.BR today ,
+.BR week ,
+.BR month ,
+or
+.BR year .
+The default is
+.BR anytime .
+.TP
+.BR \-\-video\-duration " " \fIlength\fR
+.TQ
+.BR \-\-duration " " \fIlength\fR
+Limit by duration:
+.BR any ,
+.BR short ,
+.BR medium ,
+or
+.BR long .
+The default is
+.BR any .
+.TP
+.BR \-\-type " " \fItype\fR
+Result type:
+.BR video ,
+.BR channel ,
+.BR playlist ,
+.BR movie ,
+or
+.BR all .
+The default is
+.BR video .
+.TP
+.BR \-\-features " " \fIlist\fR
+Comma-separated feature filter:
+.BR hd ,
+.BR subtitles ,
+.BR creative_commons ,
+.BR 3d ,
+.BR live ,
+.BR 4k ,
+.BR 360 ,
+.BR hdr .
+.TP
+.BR \-\-region " " \fIcc\fR
+Two-letter country code.
+.TP
+.BR \-\-pages " " \fIn\fR
+Number of result pages to fetch.
+Each page has 20 videos.
+The default is 1.
+.TP
+.BR \-\-pages\-start " " \fIn\fR
+First result page.
+The default is 1.
+.TP
+.BR \-h ", " \-\-help
+Show the short help and exit.
+.TP
+.B \-\-version
+Print the version and exit.
+.TP
+.BR \-\-completion " " \fIshell\fR
+Print a completion script for
+.BR bash ,
+.BR zsh ,
+or
+.BR fish ,
+then exit.
+.SH FILES
+.TP
+.I $XDG_DATA_HOME/ytfzf/search-history
+Search history, one query per line.
+When
+.B XDG_DATA_HOME
+is unset, this is
+.IR ~/.local/share/ytfzf/search-history .
+.TP
+.I $XDG_CACHE_HOME/ytfzf/thumbs
+Cached thumbnail images.
+When
+.B XDG_CACHE_HOME
+is unset, this is
+.IR ~/.cache/ytfzf/thumbs .
+.SH SEE ALSO
+.BR fzf (1),
+.BR mpv (1),
+.BR yt\-dlp (1)

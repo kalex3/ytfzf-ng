@@ -23,7 +23,10 @@ Or copy the script yourself:
 
 ```sh
 install -m 755 ytfzf ~/.local/bin/ytfzf
+install -Dm644 docs/man/ytfzf.1 ~/.local/share/man/man1/ytfzf.1
 ```
+
+The manual is `man ytfzf`.
 
 Shell completion:
 
