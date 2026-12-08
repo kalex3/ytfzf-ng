@@ -1,6 +1,10 @@
 # NOTICE
 
-This project is no longer actively maintained, it should still work for the foreseeable future
+This is a fork of [ytfzf](https://github.com/pystardust/ytfzf), which is no longer maintained.
+
+It does not use Invidious: like [pipe-viewer](https://github.com/trizen/pipe-viewer), it scrapes YouTube directly, but it is still a POSIX shell script that only needs `jq` and `curl`.
+
+YouTube removed its trending page, so the trending scraper (`-cT`) no longer works.
 
 ---
 
@@ -96,8 +100,8 @@ There are only 2 required dependencies, however the rest require some configurat
 2. Run the following commands
 
 ```sh
-git clone https://github.com/pystardust/ytfzf
-cd ytfzf
+git clone https://github.com/kalex3/ytfzf-ng
+cd ytfzf-ng
 sudo make install doc
 ```
 
