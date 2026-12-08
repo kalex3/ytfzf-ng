@@ -330,7 +330,7 @@ This can also be set in the config file with
 .BR \-\-disable\-submenus
 Whether or not to disable submenus.
 .br
-Submenus are the menus that happen after a playlist or channel (currently only supported by youtube/invidious) is selected
+Submenus are the menus that happen after a playlist or channel (currently only supported by youtube) is selected
 .br
 This can also be set in the config file with
 .BR enable_submenus .
@@ -402,28 +402,20 @@ The currently supported builtin scrapers are:
 .RS
 .TP
 .IR youtube | Y
-Scrapes invidious' api with a search query
+Scrapes youtube with a search query
 .TP
 .IR youtube-channel
-Scrapes a youtube channel with youtube
-.TP
-.IR invidious-channel
-Scrapes a youtube channel with $invidious_instance
+Scrapes a youtube channel
 .br
 When this scrape is active the search query is the link to a channel.
 .TP
 .IR video-recommended | R
-Scrapes recommended videos from an invidious video link
+Scrapes recommended videos from a youtube video link
 .TP
-.IR youtube-playlist | invidious-playlist
+.IR youtube-playlist
 Scrapes a youtube playlist
 .br
 When this scrape is active the search query is the link to a playlist.
-.TP
-.IR youtube\-trending | T
-Scrapes invidious' api to get youtube trending.
-.br
-When this scrape is active the search query is the tab of trending to scrape.
 .TP
 .IR from\-cache
 Scrapes a previous scrape that happened using \-\-keep\-cache from the saved cache.
@@ -432,20 +424,10 @@ Scrapes a previous scrape that happened using \-\-keep\-cache from the saved cac
 Uses ytfzf recursively to scrape multiple things with multiple different options
 .br
 See \fIytfzf -c M :help\fR for more info
-.br
-Tabs:
-.RS
-.TP
-.IR gaming
-.TP
-.IR music
-.TP
-.IR movies
-.RE
 .TP
 .IR youtube\-subscriptions | S | SI
 .I SI
-Scrapes invidious for channels instead of youtube. Scraping youtube may result in rate limiting.
+Scrapes all channels in parallel.
 .TP
 .IR scrape\-list | SL
 uses your $YTFZF_SCRAPELIST_FILE as scrape and search input.
@@ -488,12 +470,7 @@ This can also be set in the config file with
 .BR multi_search .
 .TP
 .B \-\-force\-youtube
-When using the \fIyoutube\fR scraper,
-convert the invidious links to youtube links before playing/downloading.
-.TP
-.B \-\-force\-invidious
-When using the \fIyoutube\fR scraper,
-use whatever invidious instance was chosen instead of converting to youtube links.
+Use https://www.youtube.com for video links instead of $yt_video_link_domain.
 .RE
 
 .PP
@@ -503,7 +480,7 @@ Scraper Options
 Currently, \-\-video\-duration, \-\-type, \-\-thumbnail\-quality, and \-\-features only applies to the scrape: youtube/Y
 .TP
 .BI "\-\-pages=amount"
-Amount of pages to scrape on youtube/invidious, and the comments scraper.
+Amount of pages to scrape on youtube, and the comments scraper.
 This can also be set in the config file with
 .BR pages_to_scrape .
 .TP
@@ -653,21 +630,12 @@ The features to have on a video (comma separated).
 .BI "\-\-region"
 The region (country code) to search.
 .br
-Supported by the scrapes youtube/Y and youtube-trending/T
+Supported by the scrape youtube/Y
 .RE
 
 .PP
 Miscellaneous
 .RS
-.TP
-.BI "\-\-ii=instance", "\-\-invidious\-instance=instance"
-Use a different invidious instance.
-.TP
-.BI "\-\-rii", "\-\-refresh\-inv-instance"
-If this flag is provided, refresh instance cache with healthy instances using Invidious API
-.TP
-.BI "\-\-available\-inv\-instances"
-Prints the invidious instances that may be used and exits.
 .TP
 .BI "\-\-channel\-link=link"
 Converts channel links from 'https://youtube.com/c/name' to 'https://youtube.com/channel/id'

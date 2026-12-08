@@ -127,7 +127,7 @@ See URL handlers for a list of built-in url handlers
 .RB $ yt_video_link_domain
 The domain to play youtube videos from (does not apply to odysee and peertube or youtube playlists)
 .br
-If left blank, the value will be whatever invidious instance ytfzf chose
+If left blank, https://youtube.com is used
 .br
 .IR default: " https://www.youtube.com"
 
@@ -341,7 +341,7 @@ The \-\-format\-sort to use in ytdl.
 Whether or not to enable submenus,
 .br
 A submenu is a menu that appears after a playlist or channel is selected.
-(Currently only supported with youtube/invidious scraper)
+(Currently only supported with youtube scraper)
 .IR default: " 1"
 
 .TP
@@ -411,11 +411,7 @@ Whether or not to skip thumbnail download.
 .TP
 .RB $ thumbnail_quality
 Select the quality of the thumbnails.
-Currently only supports youtube
-(uses invidious api).
-.br
-This does not work for the \(aq\fB-cS\fR\(aq scraper as it scrapes youtube not invidious
-(use \(aq\fBSI\fR\(aq instead).
+Currently only supports youtube.
 .br
 For lower internet speeds it is recommended to use default.
 .br
@@ -589,8 +585,6 @@ The currently supported options are:
 .TP
 .IR youtube ,
 .TP
-.IR youtube\-trending ,
-.TP
 .IR youtube\-subscriptions ,
 .TP
 .IR peertube ,
@@ -600,8 +594,6 @@ The currently supported options are:
 .IR youtube-playlist ,
 .TP
 .IR youtube-channel ,
-.TP
-.IR invidious-channel ,
 .TP
 .IR video-recommended ,
 .TP
@@ -681,7 +673,7 @@ The type of results to get.
 .TP
 .IR channel
 .TP
-.IR all " (may not work on some instances)"
+.IR all
 .RE
 
 .TP
@@ -720,14 +712,18 @@ The region (country code) to search.
 .IR default: " US"
 
 .TP
-.RB $ invidious_instance
-The instance of invidious to use.
+.RB $ youtube_useragent
+The User-Agent of youtube's mobile web client that ytfzf pretends to be.
 .br
-.IR default: " https://vid.puffyan.us"
+Update this together with $youtube_client_version if youtube stops answering.
+
+.TP
+.RB $ youtube_client_version
+The version of youtube's mobile web client (MWEB) sent to youtube's api.
 
 .TP
 .RB $ pages_to_scrape
-The amount of pages to scrape on youtube/invidious.
+The amount of pages to scrape on youtube.
 .br
 .IR default: " 1"
 
@@ -1818,16 +1814,6 @@ A utility function is any function that can be used in
 .I thumbnail viewers,
 .I interfaces,
 .I search-names,
-
-.TP
-.BR refresh_inv_instances ()
-This function writes the response from "https://api.invidious.io/instances.json?sort_by=type,health,api" to $cache_dir/instances.json.
-This function takes no arguments.
-
-.TP
-.BR get_invidious_instances ()
-This function grabs invidious instances that have an api and prints them separated by a new line.
-This function takes no arguments.
 
 .TP
 .BR create_sorted_video_data ()
