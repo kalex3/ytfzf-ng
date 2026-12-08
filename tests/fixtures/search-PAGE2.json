@@ -1,0 +1,28 @@
+{
+  "onResponseReceivedCommands": [
+    {
+      "appendContinuationItemsAction": {
+        "continuationItems": [
+          {
+            "itemSectionRenderer": {
+              "contents": [
+                {
+                  "videoWithContextRenderer": {
+                    "videoId": "ddddddddddd",
+                    "headline": { "runs": [{ "text": "Page two" }] },
+                    "shortBylineText": { "runs": [{ "text": "Chan A" }] }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "continuationItemRenderer": {
+              "continuationEndpoint": { "continuationCommand": { "token": "PAGE3" } }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "onResponseReceivedEndpoints": [
+    {
+      "reloadContinuationItemsCommand": {
+        "continuationItems": [
+          {
+            "commentThreadRenderer": {
+              "comment": {
+                "commentRenderer": {
+                  "commentId": "comment1",
+                  "authorText": {
+                    "simpleText": "@one"
+                  },
+                  "publishedTimeText": {
+                    "runs": [
+                      {
+                        "text": "1 day ago"
+                      }
+                    ]
+                  },
+                  "contentText": {
+                    "runs": [
+                      {
+                        "text": "Hi"
+                      },
+                      {
+                        "text": " there"
+                      }
+                    ]
+                  },
+                  "authorThumbnail": {
+                    "thumbnails": [
+                      {
+                        "url": "https://yt3.ggpht.com/small"
+                      },
+                      {
+                        "url": "https://yt3.ggpht.com/big"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "commentThreadRenderer": {
+              "comment": {
+                "commentRenderer": {
+                  "commentId": "comment2",
+                  "authorText": {
+                    "simpleText": "@two"
+                  },
+                  "contentText": {
+                    "runs": [
+                      {
+                        "text": "Second"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "continuationItemRenderer": {
+              "continuationEndpoint": {
+                "continuationCommand": {
+                  "token": "COMMENTS2"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

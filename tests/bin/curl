@@ -1,0 +1,40 @@
+#!/bin/sh
+# Stands in for curl in tests/run.sh: logs each request to $CURL_LOG and answers it from $FIXTURES
+# GET https://m.youtube.com/@name/videos -> @name_videos.html
+# POST https://m.youtube.com/youtubei/v1/next with {"videoId": "x"} or {"continuation": "x"} -> next-x.json
+
+url="" params="" post=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+	http://* | https://*) url=$1 ;;
+	--data-urlencode)
+		params="$params $2"
+		shift
+		;;
+	--data-binary)
+		post=1
+		shift
+		;;
+	-H | -b | --parallel-max) shift ;;
+	-K)
+		echo "tests/bin/curl: -K is not supported" >&2
+		exit 2
+		;;
+	esac
+	shift
+done
+
+path=${url#*://*/}
+path=${path%%\?*}
+
+if [ "$post" -eq 1 ]; then
+	key=$(jq -r '.continuation // .videoId')
+	printf 'POST %s %s\n' "$path" "$key" >>"$CURL_LOG"
+	file="$FIXTURES/${path##*/}-$key.json"
+else
+	printf 'GET %s%s\n' "$path" "$params" >>"$CURL_LOG"
+	file="$FIXTURES/$(printf '%s' "$path" | tr / _).html"
+fi
+
+[ -f "$file" ] || exit 22
+cat "$file"

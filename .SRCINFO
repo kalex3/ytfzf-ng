@@ -1,0 +1,26 @@
+pkgbase = ytfzf-ng
+	pkgdesc = Search YouTube and play a result from an fzf menu, without Invidious
+	pkgver = 0.3.0
+	pkgrel = 1
+	url = https://github.com/kalex3/ytfzf-ng
+	arch = any
+	license = GPL-3.0-only
+	depends = curl
+	depends = jq
+	depends = fzf
+	depends = mpv
+	depends = yt-dlp
+	optdepends = dmenu: search prompts and results via dmenu
+	optdepends = kitty: thumbnail preview
+	optdepends = chafa: character thumbnail preview
+	optdepends = catimg: thumbnail preview
+	optdepends = ueberzugpp: thumbnail preview
+	optdepends = ueberzug: X11 thumbnail preview
+	optdepends = imv: thumbnail preview
+	optdepends = socat: mpv thumbnail preview
+	optdepends = swayimg: thumbnail preview
+	provides = ytfzf
+	conflicts = ytfzf
+	replaces = ytfzf
+
+pkgname = ytfzf-ng
