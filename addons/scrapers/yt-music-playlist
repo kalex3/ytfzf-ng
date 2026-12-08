@@ -1,24 +1,18 @@
 #!/bin/sh
-_yt_music_get_playlist_json () {
-    jq '..|.musicResponsiveListItemRenderer?|select(.!=null)|select(..|.musicResponsiveListItemFlexColumnRenderer?.text.runs|length == 5)
-        | {
-            title: .flexColumns[0].musicResponsiveListItemFlexColumnRenderer.text.runs[0].text,
-            duration: .flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text.runs[-1].text,
-            url: "https://music.youtube.com/playlist?list=\(.menu.menuRenderer.items[0].menuNavigationItemRenderer.navigationEndpoint.watchPlaylistEndpoint.playlistId)",
-            thumbs: .thumbnail.musicThumbnailRenderer.thumbnail.thumbnails[-1].url,
-            action: "scrape type=yt-music-playlist search=https://music.youtube.com/playlist?list=\(.menu.menuRenderer.items[0].menuNavigationItemRenderer.navigationEndpoint.watchPlaylistEndpoint.playlistId)",
-            ID: .menu.menuRenderer.items[0].menuNavigationItemRenderer.navigationEndpoint.watchPlaylistEndpoint.playlistId }' | jq '[inputs]'
-}
 
 _yt_music_get_song_json () {
-    jq '..|.musicResponsiveListItemRenderer?|select(.!=null)
+    # album tracks leave out the artist and cover, they are in the album header of the first page ($1)
+    jq --slurpfile first_page "$1" '([$first_page[0] | ..|.musicResponsiveHeaderRenderer?|select(.!=null)][0] // {}) as $header
+    | [..|.musicResponsiveListItemRenderer?|select(.!=null)
+    | (.flexColumns | map(.musicResponsiveListItemFlexColumnRenderer.text.runs // [])) as $cols
+    | ($cols[0][0].navigationEndpoint.watchEndpoint.videoId // empty) as $id
     | {
-        title: .flexColumns[0].musicResponsiveListItemFlexColumnRenderer.text.runs[0].text,
-        channel: .flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text.runs[-1].text,
+        title: $cols[0][0].text,
+        channel: ($cols[1][-1].text // $header.straplineTextOne.runs[0].text),
         duration: .fixedColumns[0].musicResponsiveListItemFixedColumnRenderer.text.runs[0].text,
-        url: "https://music.youtube.com/watch?v=\(.flexColumns[0].musicResponsiveListItemFlexColumnRenderer.text.runs[0].navigationEndpoint.watchEndpoint.videoId)",
-        ID: .flexColumns[0].musicResponsiveListItemFlexColumnRenderer.text.runs[0].navigationEndpoint.watchEndpoint.videoId,
-        thumbs: .thumbnail.musicThumbnailRenderer.thumbnail.thumbnails[-1].url}' | jq '[inputs]'
+        url: "https://music.youtube.com/watch?v=\($id)",
+        ID: $id,
+        thumbs: (.thumbnail.musicThumbnailRenderer.thumbnail.thumbnails[-1].url // $header.thumbnail.musicThumbnailRenderer.thumbnail.thumbnails[-1].url)}]'
 }
 
 scrape_yt_music_playlist () {
@@ -26,7 +20,7 @@ scrape_yt_music_playlist () {
     output_json_file="$2"
     _tmp_html="${session_temp_dir}/yt-music-playlist.html"
     _tmp_json="${session_temp_dir}/yt-music-playlist.json"
-    _get_request "$search" > "$_tmp_html"
+    _get_request "$search" -b "$_youtube_cookie" > "$_tmp_html"
 
     if [ -f $YTFZF_CUSTOM_SCRAPERS_DIR/yt-music-utils/convert-ascii-escape ]; then
         utils_path=$YTFZF_CUSTOM_SCRAPERS_DIR/yt-music-utils/convert-ascii-escape 
@@ -38,8 +32,32 @@ scrape_yt_music_playlist () {
     fi
 
     sed -n "s/.*data: '\([^']*\)'.*/\1/p" < "$_tmp_html" | "$utils_path" > "$_tmp_json"
-    {
-        #_yt_music_get_playlist_json < "$_tmp_json"
-        _yt_music_get_song_json < "$_tmp_json"
-    } > "$output_json_file"
+    _client_version=$(sed -n 's/.*"INNERTUBE_CLIENT_VERSION":"\([^"]*\)".*/\1/p' < "$_tmp_html" | head -n 1)
+    _seen_file="${session_temp_dir}/yt-music-playlist.seen"
+    : > "$_seen_file"
+    _page=1
+    _page_json="$_tmp_json"
+    while :; do
+        # youtube music restarts its own playlists instead of continuing them
+        _yt_music_get_song_json "$_tmp_json" < "$_page_json" |
+            jq --rawfile seen "$_seen_file" '($seen | split("\n") | map({(.): true}) | add // {}) as $seen | map(select($seen[.ID] | not))' > "$_page_json.final"
+        [ "$(jq length < "$_page_json.final")" -eq 0 ] && break
+        jq -r '.[].ID' < "$_page_json.final" >> "$_seen_file"
+        cat "$_page_json.final" >> "$output_json_file"
+
+        _page=$((_page + 1))
+        [ "$_page" -le "${pages_to_scrape:-100}" ] || break
+        _token=$(jq -r '[.. | objects | .continuationCommand.token // empty] | last // empty' < "$_page_json")
+        [ -n "$_token" ] || break
+        _page_json="${session_temp_dir}/yt-music-playlist-$_page.json"
+        jq -n --arg token "$_token" --arg version "$_client_version" --arg gl "$search_region" \
+            '{continuation: $token, context: {client: {clientName: "WEB_REMIX", clientVersion: $version, hl: "en", gl: $gl}}}' |
+            curl -f -s -L "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false" \
+                --data-binary @- \
+                -H "User-Agent: $useragent" \
+                -H 'Content-Type: application/json' \
+                -H 'Origin: https://music.youtube.com' \
+                -b "$_youtube_cookie" \
+                --compressed > "$_page_json" || break
+    done
 }

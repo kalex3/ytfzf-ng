@@ -1,26 +1,35 @@
 #!/bin/sh
 
 _yt_music_get_playlist_json () {
-    jq '..|.musicResponsiveListItemRenderer?|select(.!=null)|select(..|.musicResponsiveListItemFlexColumnRenderer?.text.runs|length == 5)
+    jq '[..|.musicResponsiveListItemRenderer?|select(.!=null)
+        | select(.navigationEndpoint.browseEndpoint.browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig.pageType | . == "MUSIC_PAGE_TYPE_ALBUM" or . == "MUSIC_PAGE_TYPE_PLAYLIST")
+        | (.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint.watchPlaylistEndpoint.playlistId // empty) as $id
+        | (.flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text.runs // []) as $info
         | {
             title: .flexColumns[0].musicResponsiveListItemFlexColumnRenderer.text.runs[0].text,
-            duration: .flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text.runs[-1].text,
-            url: "https://music.youtube.com/playlist?list=\(.menu.menuRenderer.items[0].menuNavigationItemRenderer.navigationEndpoint.watchPlaylistEndpoint.playlistId)",
+            channel: ([$info[] | select(.navigationEndpoint) | .text] | join(", ")),
+            duration: $info[-1].text,
+            url: "https://music.youtube.com/playlist?list=\($id)",
             thumbs: .thumbnail.musicThumbnailRenderer.thumbnail.thumbnails[-1].url,
-            action: "scrape type=yt-music-playlist search=https://music.youtube.com/playlist?list=\(.menu.menuRenderer.items[0].menuNavigationItemRenderer.navigationEndpoint.watchPlaylistEndpoint.playlistId)",
-            ID: .menu.menuRenderer.items[0].menuNavigationItemRenderer.navigationEndpoint.watchPlaylistEndpoint.playlistId }' | jq '[inputs]'
+            action: "scrape type=yt-music-playlist search=https://music.youtube.com/playlist?list=\($id)",
+            ID: $id }]'
 }
 
 _yt_music_get_song_json () {
-    jq '..|.musicResponsiveListItemRenderer?|select(.!=null)|select(..|.musicResponsiveListItemFlexColumnRenderer?.text.runs|length == 7)
+    # songs in the top result card leave out the artist, it is the card title
+    jq '([..|.musicCardShelfRenderer?|select(.!=null) | .title.runs[0].text as $artist
+        | .contents[]?.musicResponsiveListItemRenderer.playlistItemData.videoId // empty | {key: ., value: $artist}] | from_entries) as $card_artists
+    | [..|.musicResponsiveListItemRenderer?|select(.!=null)
+    | (.flexColumns | map(.musicResponsiveListItemFlexColumnRenderer.text.runs // [])) as $cols
+    | ($cols[0][0].navigationEndpoint.watchEndpoint.videoId // empty) as $id
     | {
-        title: .flexColumns[0].musicResponsiveListItemFlexColumnRenderer.text.runs[0].text,
-        channel: .flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text.runs[2].text,
-        views: .flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text.runs[4].text,
-        duration: .flexColumns[1].musicResponsiveListItemFlexColumnRenderer.text.runs[-1].text,
-        url: "https://music.youtube.com/watch?v=\(.flexColumns[0].musicResponsiveListItemFlexColumnRenderer.text.runs[0].navigationEndpoint.watchEndpoint.videoId)",
-        ID: .flexColumns[0].musicResponsiveListItemFlexColumnRenderer.text.runs[0].navigationEndpoint.watchEndpoint.videoId,
-        thumbs: .thumbnail.musicThumbnailRenderer.thumbnail.thumbnails[-1].url}' | jq '[inputs]'
+        title: $cols[0][0].text,
+        channel: ([$cols[1][] | select(.navigationEndpoint) | .text] | join(", ") | if . == "" then $card_artists[$id] // "" else . end),
+        views: ([$cols[1:][][].text | select(test(" (plays|views)$"))][0] // ""),
+        duration: ([$cols[1][].text | select(test("^[0-9]+(:[0-9]+)+$"))][0] // ""),
+        url: "https://music.youtube.com/watch?v=\($id)",
+        ID: $id,
+        thumbs: .thumbnail.musicThumbnailRenderer.thumbnail.thumbnails[-1].url}]'
 }
 
 scrape_yt_music () {
@@ -29,7 +38,7 @@ scrape_yt_music () {
     _tmp_html="${session_temp_dir}/yt-music.html"
     _tmp_json="${session_temp_dir}/yt-music.json"
     url="https://music.youtube.com/search"
-    _get_request "$url" -G --data-urlencode "q=$search" > "$_tmp_html"
+    _get_request "$url" -G --data-urlencode "q=$search" -b "$_youtube_cookie" > "$_tmp_html"
 
     if [ -f $YTFZF_CUSTOM_SCRAPERS_DIR/yt-music-utils/convert-ascii-escape ]; then
         utils_path=$YTFZF_CUSTOM_SCRAPERS_DIR/yt-music-utils/convert-ascii-escape 

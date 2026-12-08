@@ -72,6 +72,10 @@ results=$(scrape --pages=2 query)
 check pages-request "$(request 2)" "POST youtubei/v1/search PAGE2"
 check pages-ids "$(field 'map(.ID) | join(" ")')" "aaaaaaaaaaa bbbbbbbbbbb PLtest UCtesttesttesttesttest01 ddddddddddd"
 
+results=$(scrape -c youtube-playlist 'https://www.youtube.com/playlist?list=PLcore&index=2')
+check playlist-requests "$(tr '\n' ';' <"$CURL_LOG")" "GET playlist hl=en list=PLcore;POST youtubei/v1/browse PL2;POST youtubei/v1/browse PL3;"
+check playlist-ids "$(field 'map(.ID) | join(" ")')" "video000001 video000002 video000003"
+
 results=$(scrape -c youtube-channel https://www.youtube.com/@test)
 check channel-request "$(request 1)" "GET @test/videos hl=en"
 check channel-video "$(field '.[0] | [.ID, .title, .channel, .duration]')" '["eeeeeeeeeee","On {the} channel","Test Channel","10:00"]'
@@ -106,7 +110,26 @@ status=0
 ./ytfzf -A -IJ -c T >/dev/null 2>&1 || status=$?
 check trending-removed "$status" "4"
 
-check ascii-escape "$(printf '%s\n' 'a\x41\xzz é\x22' | addons/scrapers/yt-music-utils/convert-ascii-escape)" 'aA\xzz é"'
+check ascii-escape "$(printf '%s\n' 'a\x41 \\\x22q\\\x22 \\n \/ \u00e9' | addons/scrapers/yt-music-utils/convert-ascii-escape)" 'aA \"q\" \n / é'
+
+mkdir -p "$XDG_CONFIG_HOME/ytfzf/scrapers"
+cp -R addons/scrapers/yt-music addons/scrapers/yt-music-playlist addons/scrapers/yt-music-utils "$XDG_CONFIG_HOME/ytfzf/scrapers/"
+
+results=$(scrape -c yt-music 'daft punk')
+check yt-music-request "$(request 1)" "GET search q=daft punk"
+check yt-music-ids "$(field 'map(.ID) | join(" ")')" "OLAKalbum cardsong001 song0000001"
+check yt-music-album "$(field '.[0] | [.title, .channel, .duration, .thumbs, .action]')" \
+	'["An album","Artist A","2001","https://music.test/album","scrape type=yt-music-playlist search=https://music.youtube.com/playlist?list=OLAKalbum"]'
+check yt-music-card-song "$(field '.[1] | [.title, .channel, .views, .duration, .url]')" \
+	'["Card song","Card Artist","3.4M plays","4:05","https://music.youtube.com/watch?v=cardsong001"]'
+check yt-music-song "$(field '.[2] | [.title, .channel, .views, .duration, .thumbs]')" '["Say \"hi\"","Artist A","77M plays","","https://music.test/song"]'
+
+results=$(scrape -c yt-music-playlist 'https://music.youtube.com/playlist?list=OLAKalbum')
+check yt-music-playlist-requests "$(tr '\n' ';' <"$CURL_LOG")" "GET playlist;POST youtubei/v1/browse MUSIC2;POST youtubei/v1/browse MUSIC3;"
+check yt-music-playlist-ids "$(field 'map(.ID) | join(" ")')" "track000001 track000002 track000003"
+check yt-music-album-track "$(field '.[0] | [.title, .channel, .duration, .thumbs]')" '["Track one","Album Artist","5:21","https://music.test/cover"]'
+check yt-music-playlist-track "$(field '.[1] | [.channel, .thumbs]')" '["Guest","https://music.test/two"]'
+check yt-music-playlist-page-2 "$(field '.[2] | [.title, .channel, .duration, .thumbs]')" '["Track three","Album Artist","2:00","https://music.test/cover"]'
 
 if [ "$fail" -ne 0 ]; then
 	exit 1

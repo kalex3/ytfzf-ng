@@ -2,6 +2,7 @@
 # Stands in for curl in tests/run.sh: logs each request to $CURL_LOG and answers it from $FIXTURES
 # GET https://m.youtube.com/@name/videos -> @name_videos.html
 # POST https://m.youtube.com/youtubei/v1/next with {"videoId": "x"} or {"continuation": "x"} -> next-x.json
+# music.youtube.com fixtures start with music-
 
 url="" params="" post=0
 while [ $# -gt 0 ]; do
@@ -26,14 +27,18 @@ done
 
 path=${url#*://*/}
 path=${path%%\?*}
+prefix=""
+case "$url" in
+*://music.youtube.com/*) prefix="music-" ;;
+esac
 
 if [ "$post" -eq 1 ]; then
 	key=$(jq -r '.continuation // .videoId')
 	printf 'POST %s %s\n' "$path" "$key" >>"$CURL_LOG"
-	file="$FIXTURES/${path##*/}-$key.json"
+	file="$FIXTURES/$prefix${path##*/}-$key.json"
 else
 	printf 'GET %s%s\n' "$path" "$params" >>"$CURL_LOG"
-	file="$FIXTURES/$(printf '%s' "$path" | tr / _).html"
+	file="$FIXTURES/$prefix$(printf '%s' "$path" | tr / _).html"
 fi
 
 [ -f "$file" ] || exit 22

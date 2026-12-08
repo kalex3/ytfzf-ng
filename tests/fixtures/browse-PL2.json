@@ -1,0 +1,63 @@
+{
+  "onResponseReceivedActions": [
+    {
+      "appendContinuationItemsAction": {
+        "continuationItems": [
+          {
+            "playlistVideoRenderer": {
+              "videoId": "video000002",
+              "title": {
+                "runs": [
+                  {
+                    "text": "Second"
+                  }
+                ]
+              },
+              "shortBylineText": {
+                "runs": [
+                  {
+                    "text": "Uploader"
+                  }
+                ]
+              },
+              "lengthText": {
+                "simpleText": "1:00"
+              }
+            }
+          },
+          {
+            "playlistVideoRenderer": {
+              "videoId": "video000003",
+              "title": {
+                "runs": [
+                  {
+                    "text": "Third"
+                  }
+                ]
+              },
+              "shortBylineText": {
+                "runs": [
+                  {
+                    "text": "Uploader"
+                  }
+                ]
+              },
+              "lengthText": {
+                "simpleText": "1:00"
+              }
+            }
+          },
+          {
+            "continuationItemRenderer": {
+              "continuationEndpoint": {
+                "continuationCommand": {
+                  "token": "PL3"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

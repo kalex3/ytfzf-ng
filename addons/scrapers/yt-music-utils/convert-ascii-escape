@@ -1,17 +1,33 @@
 #!/bin/sh
+# Decodes a javascript string literal's escapes (stdin)
 
 LC_ALL=C awk '
 function hexdigit(c) {
 	return index("0123456789abcdef", tolower(c)) - 1
 }
+function utf8(cp) {
+	if (cp < 128) return sprintf("%c", cp)
+	if (cp < 2048) return sprintf("%c%c", 192 + int(cp / 64), 128 + (cp % 64))
+	return sprintf("%c%c%c", 224 + int(cp / 4096), 128 + int(cp / 64) % 64, 128 + (cp % 64))
+}
 {
-	n = split($0, parts, /\\x/)
-	out = parts[1]
+	n = split($0, parts, "\\")
+	printf "%s", parts[1]
 	for (i = 2; i <= n; i++) {
-		if (parts[i] ~ /^[0-9a-fA-F][0-9a-fA-F]/)
-			out = out sprintf("%c", hexdigit(substr(parts[i], 1, 1)) * 16 + hexdigit(substr(parts[i], 2, 1))) substr(parts[i], 3)
-		else
-			out = out "\\x" parts[i]
+		# an empty part is the second backslash of an escaped backslash
+		if (parts[i] == "" && i < n) {
+			printf "\\%s", parts[++i]
+			continue
+		}
+		c = substr(parts[i], 1, 1)
+		if (c == "x" && parts[i] ~ /^x[0-9a-fA-F][0-9a-fA-F]/)
+			printf "%c%s", hexdigit(substr(parts[i], 2, 1)) * 16 + hexdigit(substr(parts[i], 3, 1)), substr(parts[i], 4)
+		else if (c == "u" && parts[i] ~ /^u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/)
+			printf "%s%s", utf8(hexdigit(substr(parts[i], 2, 1)) * 4096 + hexdigit(substr(parts[i], 3, 1)) * 256 + hexdigit(substr(parts[i], 4, 1)) * 16 + hexdigit(substr(parts[i], 5, 1))), substr(parts[i], 6)
+		else if (c == "n") printf "\n%s", substr(parts[i], 2)
+		else if (c == "t") printf "\t%s", substr(parts[i], 2)
+		else if (c == "r") printf "\r%s", substr(parts[i], 2)
+		else printf "%s", parts[i]
 	}
-	print out
+	print ""
 }'
