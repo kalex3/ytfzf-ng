@@ -1847,10 +1847,17 @@ scrape_youtube_playlist() {
 	print_info "Scraping Youtube playlist (playlist: $playlist_url, pg: $_cur_page)"
 	_youtube_get "https://m.youtube.com/playlist" --data-urlencode "list=$playlist_id" >"$_tmp_html" || return "$?"
 	_youtube_initial_data <"$_tmp_html" >"$_tmp_json" || return 4
+	_seen_file="${session_temp_dir}/yt-playlist-$playlist_id.seen"
+	: >"$_seen_file"
 
 	# youtube can only continue a playlist from the previous page, so pages before $pages_start are scraped but not shown
 	while :; do
-		[ "$_cur_page" -ge "$pages_start" ] && _youtube_json "youtube_playlist" <"$_tmp_json" >>"$output_json_file"
+		# youtube restarts some playlists (eg: youtube music's own) instead of continuing them
+		_youtube_json "youtube_playlist" <"$_tmp_json" |
+			jq --rawfile seen "$_seen_file" '($seen | split("\n") | map({(.): true}) | add // {}) as $seen | map(select($seen[.ID] | not))' >"$_tmp_json.final"
+		[ "$(jq length <"$_tmp_json.final")" -eq 0 ] && break
+		jq -r '.[].ID' <"$_tmp_json.final" >>"$_seen_file"
+		[ "$_cur_page" -ge "$pages_start" ] && cat "$_tmp_json.final" >>"$output_json_file"
 		_cur_page=$((_cur_page + 1))
 		[ "$_cur_page" -lt "$((pages_start + pages_to_scrape))" ] || break
 		_token=$(_youtube_continuation <"$_tmp_json")
