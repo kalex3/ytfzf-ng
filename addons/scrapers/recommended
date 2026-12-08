@@ -72,7 +72,7 @@ scrape_recommended () {
 			date: "playlist",
 			ID: .playlistId,
 			thumbs: .thumbnails[0].thumbnails[0].url,
-			action: "scrape type=invidious-playlist search='"${yt_video_link_domain}"'/playlist?list=\(.playlistId)"
+			action: "scrape type=youtube-playlist search='"${yt_video_link_domain}"'/playlist?list=\(.playlistId)"
 		}
 	]' <"$_tmp_json"
     } >> "$output_json_file"

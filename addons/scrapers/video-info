@@ -8,7 +8,7 @@ scrape_video_info () {
 	videos="$(printf "%s\n" $1)"
 	output_json_file=$2
 	printf "Not sure what 'clearly attributed means', but i don't like cutting people short\nThis scraper uses return youtube dislike's api: https://returnyoutubedislike.com/\n" >&2
-    _get_invidious_thumb_quality_name
+    _get_thumb_quality_name
 	while read -r line; do
 		{
 			id="${line##*=}"
@@ -16,22 +16,23 @@ scrape_video_info () {
 			_tmp_json="${session_temp_dir}/video-info-ratings-$id.json"
 			_get_request "https://returnyoutubedislikeapi.com/votes?videoid=$id" > "$_tmp_json" || exit "$?"
 			rating_json="$(jq '{"likes": "\(.likes)", "dislikes": "\(.dislikes)"}' < "$_tmp_json")"
-			_get_request "${invidious_instance}/api/v1/videos/$id" |
+			_youtube_api player videoId "$id" |
 				jq '
 				def pad_left(n; num):
 					num | tostring |
 					if (n > length) then ((n - length) * "0") + (.) else . end
 				;
+				(.videoDetails.lengthSeconds | tonumber) as $length |
 				{
 					"scraper": "video_info",
-					"title": .title,
-					"ID": .videoId,
-					"genre": .genre,
-					"author": .author,
+					"title": .videoDetails.title,
+					"ID": .videoDetails.videoId,
+					"genre": .microformat.playerMicroformatRenderer.category,
+					"author": .videoDetails.author,
 					"url": "'"$line"'",
-					"duration": "\(.lengthSeconds / 60 | floor):\(pad_left(2; .lengthSeconds % 60))",
-					"description": .description,
-                    "thumbs": "'"${invidious_instance}"'/vi/\(.videoId)/'"$thumbnail_quality"'.jpg"
+					"duration": "\($length / 60 | floor):\(pad_left(2; $length % 60))",
+					"description": .videoDetails.shortDescription,
+                    "thumbs": "https://i.ytimg.com/vi/\(.videoDetails.videoId)/'"$thumbnail_quality"'.jpg"
 				}' | jq '[ . + '"$rating_json"' ]' >> "$_tmp_json.final"
 		} & 
 		count=$((count+1))

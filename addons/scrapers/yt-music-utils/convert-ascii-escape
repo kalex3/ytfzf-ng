@@ -1,0 +1,17 @@
+#!/bin/sh
+
+LC_ALL=C awk '
+function hexdigit(c) {
+	return index("0123456789abcdef", tolower(c)) - 1
+}
+{
+	n = split($0, parts, /\\x/)
+	out = parts[1]
+	for (i = 2; i <= n; i++) {
+		if (parts[i] ~ /^[0-9a-fA-F][0-9a-fA-F]/)
+			out = out sprintf("%c", hexdigit(substr(parts[i], 1, 1)) * 16 + hexdigit(substr(parts[i], 2, 1))) substr(parts[i], 3)
+		else
+			out = out "\\x" parts[i]
+	}
+	print out
+}'
