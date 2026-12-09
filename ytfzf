@@ -830,7 +830,7 @@ search_prompt_menu() {
 	: >"$_prompt_hist_file"
 	[ "$enable_search_hist" -eq 1 ] && [ -f "$search_hist_file" ] && parse_search_hist_file <"$search_hist_file" >"$_prompt_hist_file"
 	_search="$(FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --disabled --height=1 --min-height=1 --info=hidden --separator='' \
-		--prompt='Search> ' --history="$_prompt_hist_file" \
+		--prompt='ytfzf> ' --history="$_prompt_hist_file" \
 		--bind='up:prev-history,down:next-history,ctrl-left:backward-word,ctrl-right:forward-word,ctrl-bs:backward-kill-word,alt-bs:backward-kill-word,enter:accept-or-print-query' \
 		</dev/null)"
 	rm -f "$_prompt_hist_file"
@@ -1439,7 +1439,7 @@ set_vars() {
 
 	# interface design
 	show_thumbnails="0" is_sort="0" skip_thumb_download="0" external_menu_len="210"
-	[ -n "$KITTY_WINDOW_ID" ] && command_exists "kitten" && show_thumbnails="1" thumbnail_viewer="kitty"
+	[ -n "$KITTY_WINDOW_ID" ] && command_exists "kitten" && thumbnail_viewer="kitty"
 
 	is_loop="0" search_again="0"
 
