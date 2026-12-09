@@ -123,6 +123,9 @@ print_help___ytfzf__() {
         --version-all            Get the current version of ytfzf,
                                     and required dependencies
 
+        --completion=<shell>     Print a completion script for
+                                    bash, zsh, or fish
+
     UTILITY OPTIONS:
         --channel-link=<link>    Gets the uuid of a youtube channel from a link.
 
@@ -394,7 +397,7 @@ on_post_set_vars___ytfzf__() {
 
 	: "${ytdl_pref:=$video_pref+$audio_pref/best/$video_pref/$audio_pref}"
 
-	: "${shortcut_binds="Enter,double-click,${download_shortcut},${video_shortcut},${audio_shortcut},${detach_shortcut},${print_link_shortcut},${show_formats_shortcut},${info_shortcut},${search_again_shortcut},${custom_shortcut_binds},${custom_shortcut_binds}"}"
+	: "${shortcut_binds="Enter,double-click,${download_shortcut},${video_shortcut},${audio_shortcut},${detach_shortcut},${print_link_shortcut},${show_formats_shortcut},${info_shortcut},${search_again_shortcut},${toggle_thumbnails_shortcut},${comments_shortcut},${custom_shortcut_binds},${custom_shortcut_binds}"}"
 
 	[ ! -d "$cache_dir" ] && mkdir -p "$cache_dir"
 
@@ -447,7 +450,7 @@ on_load_fake_extension___ytfzf_history_management__() {
 		clear_hist "${1:-all}"
 		exit 0
 	}
-	on_opt_parse_hist_clear() { on_opt_parse_x "$@"; }
+	on_opt_parse_history_clear() { on_opt_parse_x "$@"; }
 
 	clear_hist() {
 		case "$1" in
@@ -816,9 +819,21 @@ external_menu() {
 }
 
 search_prompt_menu() {
-	printf "Search\n> " >/dev/stderr
-	read -r _search
-	printf "\033[1A\033[K\r%s\n" "> $_search" >/dev/stderr
+	if ! command_exists "fzf"; then
+		printf "Search\n> " >/dev/stderr
+		read -r _search
+		printf "\033[1A\033[K\r%s\n" "> $_search" >/dev/stderr
+		return
+	fi
+	# fzf adds the query to the --history file, so it gets a copy instead of the real search history
+	_prompt_hist_file="${YTFZF_TEMP_DIR}/search-prompt-hist-$$"
+	: >"$_prompt_hist_file"
+	[ "$enable_search_hist" -eq 1 ] && [ -f "$search_hist_file" ] && parse_search_hist_file <"$search_hist_file" >"$_prompt_hist_file"
+	_search="$(FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --disabled --height=1 --min-height=1 --info=hidden --separator='' \
+		--prompt='Search> ' --history="$_prompt_hist_file" \
+		--bind='up:prev-history,down:next-history,ctrl-left:backward-word,ctrl-right:forward-word,ctrl-bs:backward-kill-word,alt-bs:backward-kill-word,enter:accept-or-print-query' \
+		</dev/null)"
+	rm -f "$_prompt_hist_file"
 }
 search_prompt_menu_ext() {
 	_search="$(printf '' | external_menu "Search: ")"
@@ -1193,6 +1208,158 @@ usage() {
 	done
 }
 
+# $1: bash, zsh, or fish
+print_completion() {
+	# short|long|argument name|values (@files for paths)|description
+	_completion_opts=$(
+		cat <<-'EOF'
+			h|help|||show help
+			|version|||print the version
+			|version-all|||print the versions of ytfzf and its dependencies
+			|completion|shell|bash zsh fish|print a completion script
+			|channel-link|link||print the channel id of a channel link
+			d|download|||download the selected videos
+			m|audio-only|||play audio only
+			f|formats|||pick a format before playing
+			|format-selection|type|normal simple|format selection screen
+			|format-sort|sort||yt-dlp format sort used by -f
+			|video-pref|format||yt-dlp video format
+			|audio-pref|format||yt-dlp audio format
+			|ytdl-pref|format||yt-dlp format
+			|ytdl-opts|opts||options for yt-dlp
+			|ytdl-path|path|@files|path to yt-dlp
+			u|url-handler|handler||program that opens the urls
+			|url-handler-opts|opts||options for the url handler
+			L||||print the links of the selected videos
+			I||info|L VJ J R F|print information about the selected videos
+			|info-wait|||wait for input after -I or -L
+			|info-action|action|q Q|what to do after --info-wait
+			|detach|||detach the url handler from the terminal
+			|notify-playing|||send a notification when a video opens
+			l|loop|||reopen the menu after the video ends
+			t|show-thumbnails|||show thumbnails
+			T|thumb-viewer|viewer|kitty chafa chafa-16 chafa-tty chafa-sixel catimg catimg-256 ueberzug sixel iterm2 sway wayland imv mpv swayimg swayimg-hyprland|thumbnail viewer
+			|async-thumbnails|||download thumbnails in the background
+			|skip-thumb-download|||do not download thumbnails
+			|thumbnail-quality|quality|maxres maxresdefault sddefault high medium default start middle end|thumbnail quality
+			|thumbnail-log|file|@files|file for thumbnail errors
+			|preview-side|side|left right up down|side of the preview
+			i|interface|interface|ext scripting|interface to use
+			D|external-menu|||use the external menu
+			a|auto-select|||select the first video
+			r|random-select|||select a random video
+			A|select-all|||select every video
+			S|select|address||select videos by sed address
+			n|link-count|count||number of videos -a and -r select
+			|fancy-subs|||divide subscriptions by channel
+			|sort|||sort the results
+			|sort-name|name||sort name used by --sort
+			|disable-submenus|||do not open submenus
+			|disable-back|||no back button in submenus
+			|disable-actions|||disable submenus and the back button
+			|keep-vars|||keep options in submenus
+			|submenu-opts|opts||options for submenus
+			s|search-again|||search again after closing the menu
+			q||||pick the search from history
+			|search-source|source|args prompt hist fn-args|where the search comes from
+			|multi-search|||search several queries separated by commas
+			|pages|count||number of pages to scrape
+			|pages-start|page||first page to scrape
+			|sort-by|sort|relevance rating upload_date view_count|sort the search results
+			|upload-date|date|hour today week month year|upload date filter
+			|video-duration|length|short medium long|duration filter
+			|type|type|video channel playlist movie all|result type
+			|features|features|hd subtitles creative_commons 3d live 4k 360 location hdr vr180|feature filter
+			|region|code||country code
+			c|scrape|scraper|youtube Y youtube-channel video-recommended R youtube-playlist comments youtube-subscriptions S SI scrape-list SL history H url U u from-cache multi M peertube P odysee O|scraper
+			H|history|||show the watch history
+			|force-youtube|||use www.youtube.com links
+			|odysee-video-count|count||number of odysee videos
+			|nsfw|||show nsfw videos on odysee
+			e|ext|extension||load an extension
+			|list-addons|||list addons
+			x||||clear the search and watch history
+			|history-clear|type|search watch all|clear the search or watch history
+			|max-threads|count||number of threads
+			|single-threaded|||use one thread
+			|keep-cache|||keep the cache files
+		EOF
+	)
+	_all_opts=$(printf '%s\n' "$_completion_opts" | while IFS='|' read -r s l arg values desc; do
+		[ -n "$s" ] && printf -- '-%s ' "$s"
+		[ -n "$l" ] && printf -- '--%s%s ' "$l" "${arg:+=}"
+	done)
+
+	case "$1" in
+	bash)
+		cat <<-'EOF'
+			_ytfzf() {
+			local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD-1]} opt= words=
+			# bash splits --opt=value at the =
+			if [ "$cur" = = ]; then
+			opt=$prev cur=
+			elif [ "$prev" = = ]; then
+			opt=${COMP_WORDS[COMP_CWORD-2]}
+			elif [ "${prev#--}" = "$prev" ]; then
+			opt=$prev
+			fi
+			case $opt in
+		EOF
+		printf '%s\n' "$_completion_opts" | while IFS='|' read -r s l arg values desc; do
+			[ -z "$arg" ] && continue
+			_pattern="${s:+-$s}${s:+${l:+|}}${l:+--$l}"
+			# shellcheck disable=SC2016 # bash code, expanded when completing
+			case "$values" in
+			'') printf '%s) return ;;\n' "$_pattern" ;;
+			@files) printf '%s) COMPREPLY=($(compgen -f -- "$cur")); return ;;\n' "$_pattern" ;;
+			*) printf "%s) words='%s' ;;\n" "$_pattern" "$values" ;;
+			esac
+		done
+		cat <<-EOF
+			esac
+			if [ -n "\$words" ]; then
+			COMPREPLY=(\$(compgen -W "\$words" -- "\$cur"))
+			elif [ "\${cur#-}" != "\$cur" ]; then
+			COMPREPLY=(\$(compgen -W '$_all_opts' -- "\$cur"))
+			[ "\${COMPREPLY[0]%=}" != "\${COMPREPLY[0]}" ] && compopt -o nospace
+			fi
+			}
+			complete -F _ytfzf ytfzf
+		EOF
+		;;
+	zsh)
+		# shellcheck disable=SC1003 # the backslash continues the generated _arguments line
+		printf '%s\n' '#compdef ytfzf' '_ytfzf() {' '_arguments -s \'
+		printf '%s\n' "$_completion_opts" | while IFS='|' read -r s l arg values desc; do
+			case "$values" in
+			'') _action=' ' ;;
+			@files) _action='_files' ;;
+			*) _action="($values)" ;;
+			esac
+			[ -n "$s" ] && printf "'-%s[%s]%s' \\\\\n" "$s" "$desc" "${arg:+:$arg:$_action}"
+			[ -n "$l" ] && printf "'--%s%s[%s]%s' \\\\\n" "$l" "${arg:+=-}" "$desc" "${arg:+:$arg:$_action}"
+		done
+		# shellcheck disable=SC2016 # zsh code, expanded when completing
+		printf '%s\n' "'*:search query: '" '}' 'if [ "$funcstack[1]" = "_ytfzf" ]; then _ytfzf "$@"; else compdef _ytfzf ytfzf; fi'
+		;;
+	fish)
+		printf '%s\n' "$_completion_opts" | while IFS='|' read -r s l arg values desc; do
+			printf 'complete -c ytfzf'
+			[ -n "$s" ] && printf ' -s %s' "$s"
+			[ -n "$l" ] && printf ' -l %s' "$l"
+			case "$arg:$values" in
+			:*) : ;;
+			*:@files) printf ' -r -F' ;;
+			*:) printf ' -x' ;;
+			*) printf " -x -a '%s'" "$values" ;;
+			esac
+			printf " -d '%s'\n" "$desc"
+		done
+		;;
+	*) return 1 ;;
+	esac
+}
+
 # }}}
 # }}}
 
@@ -1266,12 +1433,13 @@ set_vars() {
 	action_meta_key="ctrl"
 
 	# shortcuts
-	download_shortcut="${selection_meta_key}-d" video_shortcut="${selection_meta_key}-v" audio_shortcut="${selection_meta_key}-m" detach_shortcut="${selection_meta_key}-e" print_link_shortcut="${selection_meta_key}-l" show_formats_shortcut="${selection_meta_key}-f" info_shortcut="${selection_meta_key}-i" search_again_shortcut="${selection_meta_key}-s"
+	download_shortcut="${selection_meta_key}-d" video_shortcut="${selection_meta_key}-v" audio_shortcut="${selection_meta_key}-m" detach_shortcut="${selection_meta_key}-e" print_link_shortcut="${selection_meta_key}-l" show_formats_shortcut="${selection_meta_key}-f" info_shortcut="${selection_meta_key}-i" search_again_shortcut="${selection_meta_key}-s" toggle_thumbnails_shortcut="${selection_meta_key}-t" comments_shortcut="${selection_meta_key}-c"
 
 	next_page_action_shortcut="${action_meta_key}-p"
 
 	# interface design
 	show_thumbnails="0" is_sort="0" skip_thumb_download="0" external_menu_len="210"
+	[ -n "$KITTY_WINDOW_ID" ] && command_exists "kitten" && show_thumbnails="1" thumbnail_viewer="kitty"
 
 	is_loop="0" search_again="0"
 
@@ -2396,9 +2564,9 @@ handle_post_keypress() {
 	case "$keypress" in
 	"$download_shortcut" | "$video_shortcut" | "$audio_shortcut") url_handler=$_last_url_handler ;;
 	"$detach_shortcut") is_detach=0 ;;
-	"$print_link_shortcut" | "$info_shortcut") info_to_print="$_last_info_to_print" ;;
+	"$print_link_shortcut") info_to_print="$_last_info_to_print" ;;
 	"$show_formats_shortcut") show_formats=0 ;;
-	"$search_again_shortcut") : ;;
+	"$search_again_shortcut" | "$toggle_thumbnails_shortcut" | "$info_shortcut" | "$comments_shortcut") : ;;
 	*)
 		_fn_name=handle_post_keypress_$(
 			sed 's/-/_/g' <<-EOF
@@ -2410,6 +2578,36 @@ handle_post_keypress() {
 	esac
 	unset keypress
 
+}
+
+# $1: description or comments
+show_video_text() {
+	_video_text_file="${session_temp_dir}/video-text"
+	while read -r _url; do
+		jq -nr --arg url "$_url" '[inputs[] | select(.url == $url)][0] | .title // empty, .channel // empty' <"$ytfzf_video_json_file"
+		printf "%s\n\n" "$_url"
+		case "$1" in
+		description) _text=$(_youtube_api player videoId "${_url##*=}" | jq -r '.videoDetails.shortDescription // empty') ;;
+		comments)
+			_comments_json="${session_temp_dir}/video-text-comments.json"
+			: >"$_comments_json"
+			# a subshell, so the comments scraper doesn't change the paging of the current results
+			(
+				unset pages_start pages_to_scrape
+				scrape_comments "$_url" "$_comments_json"
+			)
+			_text=$(jq -r '.[] | "\(.channel)  \(.date)", .description, ""' <"$_comments_json")
+			;;
+		esac
+		printf "%s\n\n" "${_text:-No $1}"
+	done <"$ytfzf_selected_urls" >"$_video_text_file"
+	if command_exists "less"; then
+		less "$_video_text_file" </dev/tty
+	else
+		cat "$_video_text_file"
+		printf "Press enter to return\n"
+		read -r _ </dev/tty
+	fi
 }
 
 handle_keypress() {
@@ -2438,12 +2636,20 @@ handle_keypress() {
 		;;
 	"$show_formats_shortcut") show_formats=1 ;;
 	"$info_shortcut")
-		_last_info_to_print="$info_to_print"
-		info_to_print="VJ"
+		show_video_text description
+		return 3
+		;;
+	"$comments_shortcut")
+		show_video_text comments
+		return 3
 		;;
 	"$search_again_shortcut")
 		clean_up
 		initial_search="" init_and_make_search "" "$search_source"
+		return 3
+		;;
+	"$toggle_thumbnails_shortcut")
+		show_thumbnails=$((1 - show_thumbnails))
 		return 3
 		;;
 	*)
@@ -2556,7 +2762,8 @@ _get_video_json_attr() {
 preview_start() {
 	thumbnail_viewer=$1
 	case $thumbnail_viewer in
-	ueberzug | sixel | kitty | iterm2 | sway | wayland)
+	kitty) command_exists "kitten" || die 3 "kitten is not installed" ;;
+	ueberzug | sixel | iterm2 | sway | wayland)
 		command_exists "ueberzug" || {
 			[ "$thumbnail_viewer" = "ueberzug" ] && die 3 "ueberzug is not installed" || die 3 "ueberzugpp is not installed"
 		}
@@ -2599,8 +2806,8 @@ preview_start() {
 preview_stop() {
 	thumbnail_viewer=$1
 	case $thumbnail_viewer in
-	ueberzug | sixel | kitty | iterm2 | sway | wayland) exec 3>&- ;;
-	chafa | chafa-16 | chafa-tty | chafa-sixel | catimg | catimg-256) : ;;
+	ueberzug | sixel | iterm2 | sway | wayland) exec 3>&- ;;
+	chafa | chafa-16 | chafa-tty | chafa-sixel | catimg | catimg-256 | kitty) : ;;
 	mpv)
 		kill "$mpv_pid"
 		rm "$MPV_SOCKET" >/dev/null 2>&1
@@ -2621,8 +2828,8 @@ command_exists "on_no_thumbnail" || on_no_thumbnail() {
 preview_no_img() {
 	thumbnail_viewer="$1"
 	case $thumbnail_viewer in
-	chafa | chafa-16 | chafa-tty | chafa-sixel | catimg | catimg-256 | imv | mpv) : ;;
-	ueberzug | sixel | kitty | iterm2 | sway | wayland)
+	chafa | chafa-16 | chafa-tty | chafa-sixel | catimg | catimg-256 | imv | mpv | kitty) : ;;
+	ueberzug | sixel | iterm2 | sway | wayland)
 		{
 			printf "{"
 			printf "\"%s\": \"%s\"," "action" "remove" "identifier" "ytfzf"
@@ -2745,9 +2952,7 @@ preview_display_image() {
 
 	get_ueberzug_positioning "$FZF_PREVIEW_COLUMNS" "$FZF_PREVIEW_LINES" "$fzf_preview_side"
 	case $thumbnail_viewer in
-	ueberzug | sixel | kitty | iterm2 | sway | wayland)
-		#not exactly sure why this is necessary
-		[ "$thumbnail_viewer" = "kitty" ] && width=$((width - 11))
+	ueberzug | sixel | iterm2 | sway | wayland)
 		{
 			printf "{"
 			printf "\"%s\": \"%s\"," "action" "remove" "identifier" "ytfzf"
@@ -2828,6 +3033,14 @@ preview_display_image() {
 		printf "%s" "$!" >"$_swayimg_pid_file"
 		# without this there are weird flushing issues (maybe)
 		echo
+		;;
+	kitty)
+		printf '\n'
+		command_exists "kitten" || die 3 "${new_line}kitten is not installed"
+		# kitten's last line only resets colors, fzf shows a scroll offset if it is printed on its own line
+		kitten icat --clear --transfer-mode=memory --unicode-placeholder --stdin=no --scale-up \
+			--place="${FZF_PREVIEW_COLUMNS}x$((FZF_PREVIEW_LINES - __text_line_count - 1))@0x0" "$thumb_path" 2>>"$thumbnail_debug_log" |
+			sed '$d' | sed '$s/$/'"$(printf '\033')"'[m/'
 		;;
 	chafa)
 		printf '\n'
@@ -3251,6 +3464,10 @@ parse_opt() {
 		;;
 	version-all)
 		printf -- '---\n%s: %s\n' "ytfzf" "$YTFZF_VERSION" "jq" "$(jq --version)" "curl" "$(curl --version)"
+		exit 0
+		;;
+	completion)
+		print_completion "$optarg" || die 2 "--completion must be one of: bash, zsh, fish"
 		exit 0
 		;;
 	L) info_to_print="$info_to_print,L" ;;

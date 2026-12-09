@@ -70,12 +70,20 @@ alt-l (print_link_shortcut)
 alt-f (show_formats_shortcut)
 
 .TP
-.BR "show all info"
+.BR "show description"
 alt-i (info_shortcut)
+
+.TP
+.BR "show comments"
+alt-c (comments_shortcut)
 
 .TP
 .BR "new search"
 alt-s (search_again_shortcut)
+
+.TP
+.BR "toggle thumbnails"
+alt-t (toggle_thumbnails_shortcut)
 
 .TP
 .BR "scrape next page"
@@ -92,6 +100,10 @@ Show help text.
 .TP
 .BR \-\-version
 Show ytfzf's version.
+.TP
+.BR \-\-completion=shell
+Print a completion script for
+.IR bash ", " zsh ", or " fish .
 .RE
 
 .PP
@@ -218,6 +230,9 @@ Show thumbnails.
 Doesn't work with \fB\-D\fR or \fB\-H\fR.
 This can also be set in the config file with
 .BR show_thumbnails .
+Inside kitty, thumbnails are on by default and use the
+.I kitty
+viewer.
 .TP
 .BR \-\-async\-thumbnails
 Whether or not to download thumbnails asynchronously.
@@ -262,6 +277,10 @@ Use program for displaying thumbnails.
 .br
 Built-in programs:
 .RS
+.TP
+.IR kitty
+Uses kitty's
+.BR "kitten icat" .
 .TP
 .IR chafa, chafa-16, chafa-tty
 chafa, chafa with 16 colors, chafa with 4 colors.

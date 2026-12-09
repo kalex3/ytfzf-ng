@@ -67,7 +67,7 @@ There are only 2 required dependencies, however the rest require some configurat
 - [`dmenu`](https://tools.suckless.org/dmenu/) (only if using the -D option)
 - [`ueberzugpp`](https://github.com/jstkdng/ueberzugpp)
   - needed for the following thumbnail viewers:
-    - `kitty`, `iterm2`, `sixel`, and `ueberzug`
+    - `iterm2`, `sixel`, `sway`, `wayland`, and `ueberzug`
   - the original [`ueberzug`](https://github.com/seebye/ueberzug) or any fork may be used if you only want to use the `ueberzug` viewer.
 
 ### Thumbnail Viewers
@@ -76,7 +76,7 @@ There are only 2 required dependencies, however the rest require some configurat
 
 | Program                                                                | Wayland Support        |
 | :--------------------------------------------------------------------- | :--------------------- |
-| [`kitty`](https://github.com/kovidgoyal/kitty) (requires `ueberzugpp`) | &#9989;                |
+| [`kitty`](https://github.com/kovidgoyal/kitty) (default inside kitty)  | &#9989;                |
 | `iterm2` (requires `ueberzugpp`)                                       | &#9989;                |
 | `sixel` (requires `ueberzugpp`)                                        | &#9989;                |
 | `sway` (requires `ueberzugpp`)                                         | &#9989; (only on sway) |
@@ -113,6 +113,11 @@ sudo make install doc
   - If you use a different prefix, it would be smart to export `YTFZF_SYSTEM_ADDONS_DIR` to `$PREFIX/share/ytfzf/addons` in a shell startup file.
 
 - You may also install `ytfzf` through your package manager, as listed on the side.
+
+- For shell completion, add one of these to your shell's startup file:
+  - bash: `eval "$(ytfzf --completion=bash)"`
+  - zsh: `eval "$(ytfzf --completion=zsh)"`, after `compinit`
+  - fish: `ytfzf --completion=fish | source`
 
 ## Addons
 

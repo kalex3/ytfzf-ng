@@ -275,6 +275,7 @@ Valid options:
 .IR iterm2
 .TP
 .IR kitty
+Uses kitty's kitten icat. This is the default inside kitty.
 .TP
 .IR sway
 .TP
@@ -394,7 +395,7 @@ The text to display on the right of the channel name when fancy_subs is 1.
 .RB $ show_thumbnails
 Whether or not to show thumbnails in fzf.
 .br
-.IR default: " 0"
+.IR default: " 0, or 1 inside kitty"
 
 .BR $ async_thumbnails
 Whether or not to download thumbnails asynchronously.
@@ -503,15 +504,27 @@ The shortcut to show formats before playing the video.
 
 .TP
 .RB $ info_shortcut
-The shortcut to get all info about the selected video.
+The shortcut to show the full description of the selected videos.
 .br
 .IR default: " $selection_meta_key-i"
+
+.TP
+.RB $ comments_shortcut
+The shortcut to show the comments of the selected videos.
+.br
+.IR default: " $selection_meta_key-c"
 
 .TP
 .RB $ search_again_shortcut
 The shortcut to make another search.
 .br
 .IR default: " $selection_meta_key-s"
+
+.TP
+.RB $ toggle_thumbnails_shortcut
+The shortcut to toggle thumbnails without leaving the menu.
+.br
+.IR default: " $selection_meta_key-t"
 
 .TP
 .RB $ action_meta_key
@@ -531,7 +544,8 @@ The keys to listen for in fzf.
 .br
 .IR default: " Enter,double-click,$download_shortcut,
 $video_shortcut,$detach_shortcut,$print_link_shortcut,$show_formats_shortcut,
-$info_shortcut,$search_again_shortcut,$custom_shortcut_binds"
+$info_shortcut,$search_again_shortcut,$toggle_thumbnails_shortcut,
+$comments_shortcut,$custom_shortcut_binds"
 
 .TP
 .RB $ custom_shortcut_binds

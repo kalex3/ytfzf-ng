@@ -131,6 +131,30 @@ check yt-music-album-track "$(field '.[0] | [.title, .channel, .duration, .thumb
 check yt-music-playlist-track "$(field '.[1] | [.channel, .thumbs]')" '["Guest","https://music.test/two"]'
 check yt-music-playlist-page-2 "$(field '.[2] | [.title, .channel, .duration, .thumbs]')" '["Track three","Album Artist","2:00","https://music.test/cover"]'
 
+mkdir -p "$XDG_CACHE_HOME/ytfzf"
+printf 'a search\n' >"$XDG_CACHE_HOME/ytfzf/search_hist"
+printf 'a video\n' >"$XDG_CACHE_HOME/ytfzf/watch_hist"
+./ytfzf --history-clear=search >/dev/null 2>&1 || :
+check history-clear-search "$(cat "$XDG_CACHE_HOME/ytfzf/search_hist")|$(cat "$XDG_CACHE_HOME/ytfzf/watch_hist")" "|a video"
+
+status=0
+./ytfzf --completion=tcsh >/dev/null 2>&1 || status=$?
+check completion-unknown-shell "$status" "2"
+if command -v bash >/dev/null; then
+	# shellcheck disable=SC2016 # bash code
+	check completion-bash "$(./ytfzf --completion=bash | bash -c '
+		. /dev/stdin
+		comp() { COMP_WORDS=("$@"); COMP_CWORD=$(($# - 1)); COMPREPLY=(); _ytfzf 2>/dev/null; printf "%s;" "${COMPREPLY[*]}"; }
+		comp ytfzf --sort-by = up; comp ytfzf -T chafa-s; comp ytfzf --thumb-viewer ue; comp ytfzf --pages-s; comp ytfzf --pages =')" \
+		"upload_date;chafa-sixel;;--pages-start=;;"
+fi
+if command -v fish >/dev/null; then
+	check completion-fish "$(./ytfzf --completion=fish | fish -c 'source; complete -C "ytfzf --upload-date=we"' | cut -f 1)" "--upload-date=week"
+fi
+if command -v zsh >/dev/null; then
+	check completion-zsh "$(./ytfzf --completion=zsh | zsh -n && echo ok)" "ok"
+fi
+
 if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
